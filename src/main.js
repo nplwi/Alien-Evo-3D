@@ -1,7 +1,7 @@
 import './style.css';
 import * as THREE from 'three';
 import { createWorld, getTerrainHeight } from './world.js';
-import { createPlayer, lerpAngle } from './creature.js';
+import { createPlayer, lerpAngle, EVOLUTION_PATHS } from './creature.js';
 import {
   createEvolutionUI,
   createGameMenuUI,
@@ -55,6 +55,11 @@ const hpValueEl = document.getElementById('hp-value');
 const hpFillEl = document.getElementById('hp-fill');
 const hpTrackEl = document.querySelector('.hp-track');
 const modeBadgeEl = document.getElementById('mode-badge');
+const evoTitleBadgeEl = document.getElementById('evo-title-badge');
+const skillPanelEl = document.getElementById('skill-panel');
+const skillNameEl = document.getElementById('skill-name');
+const skillStatusEl = document.getElementById('skill-status');
+const skillFillEl = document.getElementById('skill-fill');
 const dnaBasicEl = document.getElementById('dna-basic');
 const dnaChitinEl = document.getElementById('dna-chitin');
 const dnaPredatorEl = document.getElementById('dna-predator');
@@ -93,6 +98,7 @@ function writeSave() {
       mode: playerState.mode,
       dna: { ...playerState.dna },
       mutations: { ...player.mutationLevels },
+      evolutionPath: player.evolutionPath,
       updatedAt: Date.now(),
     };
     localStorage.setItem(SAVE_KEY, JSON.stringify(payload));
@@ -131,6 +137,35 @@ function updateHud() {
   if (dnaBasicEl) dnaBasicEl.textContent = String(playerState.dna.basic);
   if (dnaChitinEl) dnaChitinEl.textContent = String(playerState.dna.chitin);
   if (dnaPredatorEl) dnaPredatorEl.textContent = String(playerState.dna.predator);
+
+  const path = player.evolutionPath ? EVOLUTION_PATHS[player.evolutionPath] : null;
+  if (evoTitleBadgeEl) {
+    evoTitleBadgeEl.textContent = path ? path.title : 'LARVA ORGANIK';
+    evoTitleBadgeEl.className = 'evo-title-badge';
+    if (path) evoTitleBadgeEl.classList.add(`is-${path.id}`);
+  }
+  if (skillPanelEl && skillNameEl) {
+    skillPanelEl.hidden = !path;
+    if (path) {
+      skillNameEl.textContent = `[F] ${path.skillName}`;
+    }
+  }
+}
+
+function updateSkillHud() {
+  const path = player.evolutionPath ? EVOLUTION_PATHS[player.evolutionPath] : null;
+  if (!path || !skillStatusEl || !skillFillEl) return;
+
+  if (skillCooldownTimer <= 0) {
+    skillStatusEl.textContent = 'SIAP';
+    skillStatusEl.classList.remove('is-cooldown');
+    skillFillEl.style.width = '100%';
+  } else {
+    skillStatusEl.textContent = `${skillCooldownTimer.toFixed(1)}s`;
+    skillStatusEl.classList.add('is-cooldown');
+    const ratio = Math.max(0, Math.min(1, 1 - skillCooldownTimer / path.skillCooldown));
+    skillFillEl.style.width = `${ratio * 100}%`;
+  }
 }
 
 const evolutionUI = createEvolutionUI({
@@ -145,9 +180,11 @@ const evolutionUI = createEvolutionUI({
 const keys = new Set();
 let jumpQueued = false;
 let dashQueued = false;
+let skillQueued = false;
 
 const moveDir = new THREE.Vector3();
 const dashDir = new THREE.Vector3(0, 0, 1);
+const pounceDir = new THREE.Vector3(0, 0, 1);
 const playerKnockback = new THREE.Vector3();
 const desiredCamPos = new THREE.Vector3();
 const desiredLookAt = new THREE.Vector3();
@@ -157,6 +194,8 @@ let isGrounded = true;
 let jumpCooldownTimer = 0;
 let dashTimer = 0;
 let dashCooldownTimer = 0;
+let pounceTimer = 0;
+let skillCooldownTimer = 0;
 let invulnTimer = 0;
 let facingAngle = 0;
 
@@ -167,10 +206,12 @@ function resetPlayerPositionAndVelocity() {
   verticalVelocity = 0;
   isGrounded = true;
   dashTimer = 0;
+  pounceTimer = 0;
   invulnTimer = 1.0;
   keys.clear();
   jumpQueued = false;
   dashQueued = false;
+  skillQueued = false;
 }
 
 function snapCameraToPlayer() {
@@ -192,6 +233,8 @@ function startNewRun(mode) {
   for (const key of Object.keys(player.mutationLevels)) {
     player.applyMutation(key, 0);
   }
+  player.applyEvolutionPath(null);
+  skillCooldownTimer = 0;
 
   playerState.maxHp = BASE_MAX_HP;
   playerState.hp = BASE_MAX_HP;
@@ -221,6 +264,8 @@ function continueSavedRun() {
     const lv = Number(saved.mutations[key]) || 0;
     player.applyMutation(key, lv);
   }
+  player.applyEvolutionPath(saved.evolutionPath || null);
+  skillCooldownTimer = 0;
 
   playerState.maxHp = BASE_MAX_HP + player.stats.maxHpBonus;
   playerState.hp = playerState.maxHp;
@@ -291,6 +336,9 @@ window.addEventListener('keydown', (event) => {
   if ((event.code === 'ShiftLeft' || event.code === 'ShiftRight') && !event.repeat) {
     dashQueued = true;
   }
+  if (event.code === 'KeyF' && !event.repeat) {
+    skillQueued = true;
+  }
   keys.add(event.code);
 });
 
@@ -323,6 +371,8 @@ function updatePlayer(delta) {
   if (jumpCooldownTimer > 0) jumpCooldownTimer = Math.max(0, jumpCooldownTimer - delta);
   if (dashCooldownTimer > 0) dashCooldownTimer = Math.max(0, dashCooldownTimer - delta);
   if (dashTimer > 0) dashTimer = Math.max(0, dashTimer - delta);
+  if (pounceTimer > 0) pounceTimer = Math.max(0, pounceTimer - delta);
+  if (skillCooldownTimer > 0) skillCooldownTimer = Math.max(0, skillCooldownTimer - delta);
   if (invulnTimer > 0) invulnTimer = Math.max(0, invulnTimer - delta);
 
   if (player.stats.hpRegenPerSec > 0 && playerState.hp < playerState.maxHp) {
@@ -365,16 +415,48 @@ function updatePlayer(delta) {
   }
   dashQueued = false;
 
+  // Trigger [F] Active Skill for Stage 2 Evolution Path
+  if (skillQueued && player.evolutionPath && skillCooldownTimer <= 0) {
+    const path = EVOLUTION_PATHS[player.evolutionPath];
+    skillCooldownTimer = path.skillCooldown;
+    const forward = new THREE.Vector3(Math.sin(facingAngle), 0, Math.cos(facingAngle)).normalize();
+
+    if (player.evolutionPath === 'apex') {
+      pounceTimer = 0.28;
+      invulnTimer = Math.max(invulnTimer, 0.36);
+      pounceDir.copy(hasInput ? moveDir : forward);
+      notifications.push('POUNCE / BITE!', 'chitin');
+    } else if (player.evolutionPath === 'biohive') {
+      world.summonBrood(player.group.position, 3, 14);
+      notifications.push('3 BROOD DIPANGGIL!', 'basic');
+    } else if (player.evolutionPath === 'cyber') {
+      const beamDamage = 48 + player.stats.attackBonus;
+      const hits = world.triggerPlasmaBeam(
+        player.group.position,
+        forward,
+        beamDamage,
+        handleCollectDna
+      );
+      notifications.push(hits > 0 ? `PLASMA BEAM (${hits} KENA)!` : 'PLASMA BEAM!', 'basic');
+    }
+  }
+  skillQueued = false;
+
   const moveSpeed = BASE_MOVE_SPEED + player.stats.moveSpeedBonus;
   const dashSpeed = BASE_DASH_SPEED + player.stats.dashSpeedBonus;
+  const isPouncing = pounceTimer > 0;
   const isDashing = dashTimer > 0;
   const speedMultiplier = isGrounded ? 1 : 0.92;
-  const activeVelX = isDashing
-    ? dashDir.x * dashSpeed
-    : moveDir.x * moveSpeed * speedMultiplier;
-  const activeVelZ = isDashing
-    ? dashDir.z * dashSpeed
-    : moveDir.z * moveSpeed * speedMultiplier;
+  const activeVelX = isPouncing
+    ? pounceDir.x * 36
+    : isDashing
+      ? dashDir.x * dashSpeed
+      : moveDir.x * moveSpeed * speedMultiplier;
+  const activeVelZ = isPouncing
+    ? pounceDir.z * 36
+    : isDashing
+      ? dashDir.z * dashSpeed
+      : moveDir.z * moveSpeed * speedMultiplier;
 
   const nextX = player.group.position.x + (activeVelX + playerKnockback.x) * delta;
   const nextZ = player.group.position.z + (activeVelZ + playerKnockback.z) * delta;
@@ -410,8 +492,8 @@ function updatePlayer(delta) {
   player.group.visible =
     invulnTimer > 0 && !isDashing ? Math.floor(invulnTimer * 24) % 2 === 0 : true;
 
-  const speedRatio = isDashing ? 1.45 : hasInput ? 1 : 0;
-  return { speedRatio, isDashing, hasInput };
+  const speedRatio = isPouncing ? 1.8 : isDashing ? 1.45 : hasInput ? 1 : 0;
+  return { speedRatio, isDashing, isPouncing, hasInput };
 }
 
 function updateCamera(delta) {
@@ -492,23 +574,35 @@ function animate() {
     world.update(elapsed, delta, null);
     player.update(elapsed, delta, { speedRatio: 0, isGrounded: true, verticalVelocity: 0 });
   } else if (gamePhase === 'playing' && !evolutionUI.isOpen()) {
-    const { speedRatio, isDashing, hasInput } = updatePlayer(delta);
+    const { speedRatio, isDashing, isPouncing, hasInput } = updatePlayer(delta);
     player.update(elapsed, delta, {
       speedRatio,
       isGrounded,
       verticalVelocity,
     });
 
-    const baseAttack = isDashing ? 24 : 12;
+    const baseAttack = isPouncing ? 55 : isDashing ? 24 : 12;
+    const attackDamage =
+      baseAttack + player.stats.attackBonus * (isPouncing ? 1.5 : 1);
+
     world.update(elapsed, delta, {
       position: player.group.position,
-      isAttacking: isDashing || hasInput,
-      attackDamage: baseAttack + player.stats.attackBonus,
-      isInvulnerable: invulnTimer > 0 || isDashing,
+      isAttacking: isPouncing || isDashing || hasInput,
+      attackDamage,
+      isInvulnerable: invulnTimer > 0 || isDashing || isPouncing,
       onCollectDna: handleCollectDna,
       onPlayerHit: handlePlayerHit,
+      onPlayerHitEnemy: isPouncing
+        ? (dmg) => {
+            const heal = Math.max(10, Math.round(dmg * 0.35));
+            playerState.hp = Math.min(playerState.maxHp, playerState.hp + heal);
+            notifications.push(`+${heal} HP LIFESTEAL`, 'basic');
+            updateHud();
+          }
+        : null,
     });
 
+    updateSkillHud();
     updateCamera(delta);
   } else {
     // Paused (Cocoon, Respawn, or Game Over)

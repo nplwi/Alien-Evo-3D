@@ -1,17 +1,27 @@
-import { MUTATION_DEFS, getMutationCost } from './creature.js';
+import { MUTATION_DEFS, EVOLUTION_PATHS, getMutationCost } from './creature.js';
 
 /**
- * Creates and manages the Cocoon / Evolution modal UI.
+ * Creates and manages the Cocoon / Evolution modal UI (Stage 1 & Stage 2 branching).
  */
 export function createEvolutionUI({ player, playerState, baseMaxHp, onHudUpdate, onSave }) {
   const modal = document.getElementById('cocoon-modal');
   const grid = document.getElementById('cocoon-grid');
   const feedbackEl = document.getElementById('cocoon-feedback');
+  const stage2NoteEl = document.getElementById('cocoon-stage2-note');
+  const tabStage1 = document.getElementById('tab-stage1');
+  const tabStage2 = document.getElementById('tab-stage2');
   const openBtn = document.getElementById('btn-cocoon');
   const closeBtn = document.getElementById('btn-cocoon-close');
 
   let open = false;
+  let activeTab = 'stage1';
   let feedbackTimeout = null;
+
+  function isStage2Unlocked() {
+    const levels = Object.values(player.mutationLevels);
+    const total = levels.reduce((sum, lv) => sum + lv, 0);
+    return total >= 12 || levels.some((lv) => lv >= 4);
+  }
 
   function showFeedback(text) {
     if (!feedbackEl) return;
@@ -20,7 +30,7 @@ export function createEvolutionUI({ player, playerState, baseMaxHp, onHudUpdate,
     if (feedbackTimeout) clearTimeout(feedbackTimeout);
     feedbackTimeout = setTimeout(() => {
       feedbackEl.classList.remove('is-visible');
-    }, 1600);
+    }, 1800);
   }
 
   function canAfford(cost) {
@@ -68,45 +78,153 @@ export function createEvolutionUI({ player, playerState, baseMaxHp, onHudUpdate,
     showFeedback(`MUTASI BERHASIL: ${def.name.toUpperCase()} LV ${nextLv}`);
   }
 
-  function refresh(justUpgradedType = null) {
+  function handleChoosePath(pathId) {
+    const path = EVOLUTION_PATHS[pathId];
+    if (!path || player.evolutionPath || !isStage2Unlocked()) return;
+    if (!canAfford(path.cost)) return;
+
+    playerState.dna.basic -= path.cost.basic;
+    playerState.dna.chitin -= path.cost.chitin;
+    playerState.dna.predator -= path.cost.predator;
+
+    player.applyEvolutionPath(pathId);
+    onHudUpdate();
+    if (onSave) onSave();
+    refresh(pathId);
+    showFeedback(`METAMORFOSIS SEMPURNA: ${path.title}!`);
+  }
+
+  function refresh(justUpgradedId = null) {
     if (!grid) return;
     grid.innerHTML = '';
 
-    for (const def of Object.values(MUTATION_DEFS)) {
-      const currentLv = player.mutationLevels[def.id] || 0;
-      const isMax = currentLv >= def.maxLevel;
-      const nextLv = currentLv + 1;
-      const cost = getMutationCost(def.id, nextLv);
-      const affordable = !isMax && canAfford(cost);
+    const unlocked = isStage2Unlocked();
+    if (tabStage1 && tabStage2) {
+      tabStage1.classList.toggle('is-active', activeTab === 'stage1');
+      tabStage1.setAttribute('aria-selected', String(activeTab === 'stage1'));
+      tabStage2.classList.toggle('is-active', activeTab === 'stage2');
+      tabStage2.classList.toggle('is-unlocked', unlocked && !player.evolutionPath);
+      tabStage2.setAttribute('aria-selected', String(activeTab === 'stage2'));
+      tabStage2.textContent = unlocked
+        ? 'TAHAP 2: METAMORFOSIS (TERBUKA)'
+        : 'TAHAP 2: METAMORFOSIS (TERKUNCI)';
+    }
+
+    if (activeTab === 'stage1') {
+      if (stage2NoteEl) stage2NoteEl.hidden = true;
+
+      for (const def of Object.values(MUTATION_DEFS)) {
+        const currentLv = player.mutationLevels[def.id] || 0;
+        const isMax = currentLv >= def.maxLevel;
+        const nextLv = currentLv + 1;
+        const cost = getMutationCost(def.id, nextLv);
+        const affordable = !isMax && canAfford(cost);
+
+        const card = document.createElement('div');
+        card.className = 'evo-card';
+        if (justUpgradedId === def.id) {
+          card.classList.add('is-upgraded');
+        }
+
+        card.innerHTML = `
+          <div class="evo-card-top">
+            <span class="evo-slot">${def.slotLabel}</span>
+            <span class="evo-level">LV ${currentLv} / ${def.maxLevel}</span>
+          </div>
+          <h3 class="evo-name">${def.name}</h3>
+          <p class="evo-effect">${def.effectText}</p>
+          <div class="evo-cost">
+            ${isMax ? '<span class="cost-chip">EVOLUSI MAKSIMAL</span>' : formatCostBadges(cost)}
+          </div>
+        `;
+
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'evo-btn';
+        btn.textContent = isMax ? 'MAKSIMAL' : affordable ? `EVOLUSI KE LV ${nextLv}` : 'DNA KURANG';
+        btn.disabled = isMax || !affordable;
+        btn.addEventListener('click', () => handleUpgrade(def.id));
+
+        card.appendChild(btn);
+        grid.appendChild(card);
+      }
+      return;
+    }
+
+    // Stage 2: Branching Evolution Paths
+    if (stage2NoteEl) {
+      stage2NoteEl.hidden = false;
+      if (player.evolutionPath) {
+        const activePath = EVOLUTION_PATHS[player.evolutionPath];
+        stage2NoteEl.textContent = `JALUR TERPILIH: ${activePath.title} — Gunakan tombol [F] di arena untuk mengaktifkan ${activePath.skillName}.`;
+      } else if (!unlocked) {
+        const total = Object.values(player.mutationLevels).reduce((a, b) => a + b, 0);
+        stage2NoteEl.textContent = `TERKUNCI: Tingkatkan total level mutasi dasar hingga 12 (saat ini ${total}/12) atau salah satu mutasi ke Lv 4/4 untuk membuka Metamorfosis Tahap 2.`;
+      } else {
+        stage2NoteEl.textContent =
+          'METAMORFOSIS TERBUKA: Pilih 1 dari 3 jalur evolusi puncak. Pilihan ini permanen untuk perjalanan ini.';
+      }
+    }
+
+    for (const path of Object.values(EVOLUTION_PATHS)) {
+      const isChosen = player.evolutionPath === path.id;
+      const lockedByOther = Boolean(player.evolutionPath) && !isChosen;
+      const affordable = unlocked && !player.evolutionPath && canAfford(path.cost);
 
       const card = document.createElement('div');
       card.className = 'evo-card';
-      if (justUpgradedType === def.id) {
-        card.classList.add('is-upgraded');
-      }
+      if (isChosen) card.classList.add('is-chosen');
+      if (justUpgradedId === path.id) card.classList.add('is-upgraded');
 
       card.innerHTML = `
         <div class="evo-card-top">
-          <span class="evo-slot">${def.slotLabel}</span>
-          <span class="evo-level">LV ${currentLv} / ${def.maxLevel}</span>
+          <span class="evo-slot">${path.subtitle.toUpperCase()}</span>
+          <span class="evo-level">SKILL [F]: ${path.skillName}</span>
         </div>
-        <h3 class="evo-name">${def.name}</h3>
-        <p class="evo-effect">${def.effectText}</p>
+        <h3 class="evo-name">${path.name}</h3>
+        <p class="evo-effect">${path.desc}</p>
         <div class="evo-cost">
-          ${isMax ? '<span class="cost-chip">EVOLUSI MAKSIMAL</span>' : formatCostBadges(cost)}
+          ${isChosen ? '<span class="cost-chip">JALUR AKTIF</span>' : formatCostBadges(path.cost)}
         </div>
       `;
 
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'evo-btn';
-      btn.textContent = isMax ? 'MAKSIMAL' : affordable ? `EVOLUSI KE LV ${nextLv}` : 'DNA KURANG';
-      btn.disabled = isMax || !affordable;
-      btn.addEventListener('click', () => handleUpgrade(def.id));
+      if (isChosen) {
+        btn.textContent = 'JALUR TERPILIH';
+        btn.disabled = true;
+      } else if (lockedByOther) {
+        btn.textContent = 'TERKUNCI (JALUR LAIN)';
+        btn.disabled = true;
+      } else if (!unlocked) {
+        btn.textContent = 'SYARAT BELUM TERPENUHI';
+        btn.disabled = true;
+      } else if (!affordable) {
+        btn.textContent = 'DNA KURANG';
+        btn.disabled = true;
+      } else {
+        btn.textContent = `PILIH ${path.title}`;
+        btn.disabled = false;
+      }
+      btn.addEventListener('click', () => handleChoosePath(path.id));
 
       card.appendChild(btn);
       grid.appendChild(card);
     }
+  }
+
+  if (tabStage1) {
+    tabStage1.addEventListener('click', () => {
+      activeTab = 'stage1';
+      refresh();
+    });
+  }
+  if (tabStage2) {
+    tabStage2.addEventListener('click', () => {
+      activeTab = 'stage2';
+      refresh();
+    });
   }
 
   function setOpen(nextOpen) {
@@ -205,7 +323,11 @@ export function createGameMenuUI({
       if (savedData) {
         const totalMut = Object.values(savedData.mutations || {}).reduce((a, b) => a + b, 0);
         const modeLabel = savedData.mode === 'hardcore' ? 'HARDCORE' : 'NORMAL';
-        continueMeta.textContent = `${modeLabel} · Mutasi Lv ${totalMut} · DNA (${savedData.dna.basic}/${savedData.dna.chitin}/${savedData.dna.predator})`;
+        const pathLabel =
+          savedData.evolutionPath && EVOLUTION_PATHS[savedData.evolutionPath]
+            ? ` · ${EVOLUTION_PATHS[savedData.evolutionPath].title}`
+            : '';
+        continueMeta.textContent = `${modeLabel}${pathLabel} · Mutasi Lv ${totalMut} · DNA (${savedData.dna.basic}/${savedData.dna.chitin}/${savedData.dna.predator})`;
         continueBtn.hidden = false;
       } else {
         continueBtn.hidden = true;

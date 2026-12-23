@@ -13,6 +13,46 @@ const CREATURE_PALETTE = {
   chitinRidge: 0x5c3a1d,
   tailFin: 0x6f8f22,
   biolumNode: 0xb5cc47,
+  apexGlow: 0xe84a27,
+  apexEmissive: 0xb8290e,
+  hiveCrown: 0x9bb83c,
+  hiveTentacle: 0x42572e,
+  cyberMetal: 0x5c6670,
+  cyberTrim: 0xd99b43,
+  cyberCore: 0x76c7c0,
+};
+
+export const EVOLUTION_PATHS = {
+  apex: {
+    id: 'apex',
+    name: 'Jalur Apex Predator',
+    title: 'APEX PREDATOR',
+    subtitle: 'Pemburu Liar',
+    skillName: 'POUNCE / BITE',
+    skillCooldown: 4.5,
+    desc: 'Tubuh membesar, taring & cakar kristal merah-oranye, ekor berduri. Skill [F]: Terjang cepat dengan lifesteal HP.',
+    cost: { basic: 6, chitin: 4, predator: 6 },
+  },
+  biohive: {
+    id: 'biohive',
+    name: 'Jalur Bio-Hive',
+    title: 'BIO-HIVE OVERMIND',
+    subtitle: 'Pemimpin / Parasitik',
+    skillName: 'SUMMON BROOD',
+    skillCooldown: 8.0,
+    desc: 'Menumbuhkan mahkota spora & tentakel punggung. Skill [F]: Memanggil 3 alien kecil yang ikut berburu.',
+    cost: { basic: 8, chitin: 4, predator: 4 },
+  },
+  cyber: {
+    id: 'cyber',
+    name: 'Jalur Sibernetika / Kosmik',
+    title: 'CYBER-CORSAIR',
+    subtitle: 'Penjelajah & Bajak Laut',
+    skillName: 'PLASMA BEAM',
+    skillCooldown: 4.0,
+    desc: 'Armor logam, thruster punggung, dan mata sensor. Skill [F]: Tembakan Plasma Beam jarak jauh.',
+    cost: { basic: 6, chitin: 6, predator: 4 },
+  },
 };
 
 export const MUTATION_DEFS = {
@@ -255,6 +295,195 @@ export function createPlayer() {
 
   let walkCycle = 0;
   let mutationPulseTimer = 0;
+  let currentEvolutionPath = null;
+  const pathAttachments = [];
+  const animatedTentacles = [];
+
+  function clearEvolutionPath() {
+    for (let i = 0; i < pathAttachments.length; i++) {
+      const { parent, obj } = pathAttachments[i];
+      parent.remove(obj);
+    }
+    pathAttachments.length = 0;
+    animatedTentacles.length = 0;
+    root.scale.set(1, 1, 1);
+  }
+
+  function attachPathMesh(parent, obj) {
+    parent.add(obj);
+    pathAttachments.push({ parent, obj });
+  }
+
+  function buildApexPath() {
+    root.scale.set(1.26, 1.26, 1.26);
+
+    const fangMat = new THREE.MeshStandardMaterial({
+      color: CREATURE_PALETTE.apexGlow,
+      emissive: CREATURE_PALETTE.apexEmissive,
+      emissiveIntensity: 0.75,
+      roughness: 0.28,
+      metalness: 0.2,
+      flatShading: true,
+    });
+
+    // Glowing red-orange crystal fangs on headGroup
+    const headFangGroup = new THREE.Group();
+    for (const side of [-1, 1]) {
+      const fang = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.38, 4), fangMat);
+      fang.position.set(side * 0.2, -0.18, 0.44);
+      fang.rotation.x = Math.PI - 0.15;
+      fang.castShadow = true;
+      headFangGroup.add(fang);
+    }
+    attachPathMesh(headGroup, headFangGroup);
+
+    // Glowing crystal claws on all 4 legs
+    for (let i = 0; i < legs.length; i++) {
+      const clawCluster = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.3, 4), fangMat);
+      clawCluster.position.set(0, -0.45, 0.16);
+      clawCluster.rotation.x = Math.PI / 2 - 0.2;
+      clawCluster.castShadow = true;
+      attachPathMesh(legs[i].pivot, clawCluster);
+    }
+
+    // Spiked tail barbs on tailGroup
+    const barbGroup = new THREE.Group();
+    for (let i = 0; i < 4; i++) {
+      const barb = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.36, 4), fangMat);
+      barb.position.set(0, 0.22, -0.35 - i * 0.32);
+      barb.rotation.x = -0.5;
+      barb.castShadow = true;
+      barbGroup.add(barb);
+    }
+    attachPathMesh(tailGroup, barbGroup);
+  }
+
+  function buildBioHivePath() {
+    const crownMat = new THREE.MeshStandardMaterial({
+      color: CREATURE_PALETTE.hiveCrown,
+      emissive: CREATURE_PALETTE.sporeGlow,
+      emissiveIntensity: 0.65,
+      roughness: 0.45,
+      flatShading: true,
+    });
+    const tentacleMat = new THREE.MeshStandardMaterial({
+      color: CREATURE_PALETTE.hiveTentacle,
+      roughness: 0.78,
+      flatShading: true,
+    });
+
+    // Spore crown around headGroup
+    const crownGroup = new THREE.Group();
+    const podCount = 6;
+    for (let i = 0; i < podCount; i++) {
+      const angle = (i / podCount) * Math.PI * 2;
+      const pod = new THREE.Mesh(new THREE.IcosahedronGeometry(0.13, 0), crownMat);
+      pod.position.set(Math.cos(angle) * 0.38, 0.34, Math.sin(angle) * 0.38);
+      pod.castShadow = true;
+      crownGroup.add(pod);
+    }
+    attachPathMesh(headGroup, crownGroup);
+
+    // Writhing dorsal tentacles on backGroup
+    const tentacleGroup = new THREE.Group();
+    const tentacleOffsets = [
+      { x: -0.32, z: 0.15, rz: 0.45, phase: 0 },
+      { x: 0.32, z: 0.15, rz: -0.45, phase: 1.4 },
+      { x: -0.36, z: -0.25, rz: 0.55, phase: 2.6 },
+      { x: 0.36, z: -0.25, rz: -0.55, phase: 4.0 },
+    ];
+    for (const cfg of tentacleOffsets) {
+      const pivot = new THREE.Group();
+      pivot.position.set(cfg.x, 0.08, cfg.z);
+      pivot.rotation.z = cfg.rz;
+
+      const seg1 = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.11, 0.65, 5), tentacleMat);
+      seg1.position.y = 0.32;
+      seg1.castShadow = true;
+      pivot.add(seg1);
+
+      const tip = new THREE.Mesh(new THREE.IcosahedronGeometry(0.1, 0), crownMat);
+      tip.position.y = 0.68;
+      pivot.add(tip);
+
+      tentacleGroup.add(pivot);
+      animatedTentacles.push({ pivot, baseRz: cfg.rz, phase: cfg.phase });
+    }
+    attachPathMesh(backGroup, tentacleGroup);
+  }
+
+  function buildCyberPath() {
+    const metalMat = new THREE.MeshStandardMaterial({
+      color: CREATURE_PALETTE.cyberMetal,
+      metalness: 0.72,
+      roughness: 0.32,
+      flatShading: true,
+    });
+    const trimMat = new THREE.MeshStandardMaterial({
+      color: CREATURE_PALETTE.cyberTrim,
+      emissive: CREATURE_PALETTE.cyberTrim,
+      emissiveIntensity: 0.55,
+      metalness: 0.4,
+      roughness: 0.3,
+      flatShading: true,
+    });
+    const visorMat = new THREE.MeshStandardMaterial({
+      color: CREATURE_PALETTE.cyberCore,
+      emissive: CREATURE_PALETTE.cyberCore,
+      emissiveIntensity: 0.9,
+      roughness: 0.2,
+      flatShading: true,
+    });
+
+    // Sensor visor on headGroup
+    const visorGroup = new THREE.Group();
+    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.16, 0.22), visorMat);
+    visor.position.set(0, 0.14, 0.34);
+    visorGroup.add(visor);
+
+    const antenna = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.035, 0.48, 5), metalMat);
+    antenna.position.set(0.3, 0.38, 0.05);
+    visorGroup.add(antenna);
+    attachPathMesh(headGroup, visorGroup);
+
+    // Metallic armor pauldrons & twin dorsal thrusters on backGroup
+    const techGroup = new THREE.Group();
+    const chestArmor = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.22, 0.95), metalMat);
+    chestArmor.position.set(0, 0.05, 0.02);
+    chestArmor.castShadow = true;
+    techGroup.add(chestArmor);
+
+    for (const side of [-1, 1]) {
+      const pod = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, 0.65, 6), metalMat);
+      pod.rotation.x = Math.PI / 2 - 0.2;
+      pod.position.set(side * 0.46, 0.24, -0.15);
+      pod.castShadow = true;
+      techGroup.add(pod);
+
+      const nozzle = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.26, 6), trimMat);
+      nozzle.rotation.x = -Math.PI / 2 - 0.2;
+      nozzle.position.set(side * 0.46, 0.18, -0.52);
+      techGroup.add(nozzle);
+    }
+    attachPathMesh(backGroup, techGroup);
+  }
+
+  /**
+   * Applies Stage 2 Evolution Path ('apex' | 'biohive' | 'cyber' | null).
+   * @param {'apex' | 'biohive' | 'cyber' | null} pathId
+   */
+  function applyEvolutionPath(pathId) {
+    clearEvolutionPath();
+    currentEvolutionPath = pathId || null;
+
+    if (pathId === 'apex') buildApexPath();
+    else if (pathId === 'biohive') buildBioHivePath();
+    else if (pathId === 'cyber') buildCyberPath();
+
+    if (pathId) {
+      mutationPulseTimer = 0.85;
+    }
+  }
 
   function buildHornsMesh(level) {
     const group = new THREE.Group();
@@ -465,7 +694,11 @@ export function createPlayer() {
     },
     stats,
     mutationLevels,
+    get evolutionPath() {
+      return currentEvolutionPath;
+    },
     applyMutation,
+    applyEvolutionPath,
     update(elapsed, delta, { speedRatio, isGrounded, verticalVelocity }) {
       if (speedRatio > 0.02 && isGrounded) {
         walkCycle += delta * (7.5 + speedRatio * 5.5);
@@ -531,6 +764,13 @@ export function createPlayer() {
         } else {
           leg.pivot.rotation.x = THREE.MathUtils.lerp(leg.pivot.rotation.x, 0, delta * 10);
         }
+      }
+
+      // Bio-Hive dorsal tentacle sway
+      for (let i = 0; i < animatedTentacles.length; i++) {
+        const t = animatedTentacles[i];
+        t.pivot.rotation.z = t.baseRz + Math.sin(elapsed * 3.4 + t.phase) * 0.16;
+        t.pivot.rotation.x = Math.cos(elapsed * 2.6 + t.phase) * 0.12;
       }
     },
   };

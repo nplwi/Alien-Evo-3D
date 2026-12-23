@@ -606,3 +606,117 @@ canvas {
 .damage-flash.is-active {
   opacity: 1;
 }
+
+/* Evolution Title & Skill [F] Cooldown HUD */
+.evo-title-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 8px;
+  padding-top: 6px;
+  border-top: 1px solid #493b2c;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+
+.evo-title-label {
+  color: #7d684c;
+}
+
+.evo-title-badge {
+  color: #d99b43;
+}
+
+.evo-title-badge.is-apex {
+  color: #e86a38;
+}
+
+.evo-title-badge.is-biohive {
+  color: #a8c454;
+}
+
+.evo-title-badge.is-cyber {
+  color: #76c7c0;
+}
+
+.hud-skill[hidden] {
+  display: none;
+}
+
+.hud-skill .hud-header {
+  margin-bottom: 6px;
+}
+
+.skill-status {
+  font-size: 11px;
+  color: #a8c454;
+}
+
+.skill-status.is-cooldown {
+  color: #c9b48e;
+}
+
+.skill-track {
+  width: 100%;
+  height: 10px;
+  background-color: #2b2119;
+  border: 2px solid #7d684c;
+  overflow: hidden;
+}
+
+.skill-fill {
+  width: 100%;
+  height: 100%;
+  background-color: #d99b43;
+  transition: width 0.08s linear;
+}
+
+/* Cocoon Stage Tabs */
+.cocoon-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.cocoon-tab {
+  cursor: pointer;
+  background-color: #221b15;
+  color: #c9b48e;
+  border: 2px solid #493b2c;
+  padding: 9px 10px;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.cocoon-tab.is-active {
+  background-color: #2c381f;
+  color: #f3e8d2;
+  border-color: #a8c454;
+}
+
+.cocoon-tab.is-unlocked {
+  border-color: #d99b43;
+}
+
+.cocoon-stage2-note {
+  margin-bottom: 12px;
+  padding: 9px 12px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: #f3e8d2;
+  background-color: #2b2119;
+  border: 2px solid #7d684c;
+}
+
+.cocoon-stage2-note[hidden] {
+  display: none;
+}
+
+.evo-card.is-chosen {
+  border-color: #a8c454;
+  background-color: #242e1b;
+}

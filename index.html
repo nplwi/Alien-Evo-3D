@@ -48,6 +48,20 @@
         <div class="hp-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100">
           <div id="hp-fill" class="hp-fill"></div>
         </div>
+        <div class="evo-title-row">
+          <span class="evo-title-label">BENTUK:</span>
+          <span id="evo-title-badge" class="evo-title-badge">LARVA ORGANIK</span>
+        </div>
+      </div>
+
+      <div id="skill-panel" class="hud-panel hud-skill" hidden>
+        <div class="hud-header">
+          <span id="skill-name" class="hud-label">[F] SKILL</span>
+          <span id="skill-status" class="skill-status">SIAP</span>
+        </div>
+        <div class="skill-track">
+          <div id="skill-fill" class="skill-fill"></div>
+        </div>
       </div>
 
       <div class="hud-panel hud-dna">
@@ -74,6 +88,7 @@
       <span>WASD / PANAH: GERAK</span>
       <span>SPACE: LOMPAT</span>
       <span>SHIFT: DASH SERANG</span>
+      <span>F: SKILL EVOLUSI</span>
       <span>E: KOKON EVOLUSI</span>
     </div>
 
@@ -91,6 +106,16 @@
           <button id="btn-cocoon-close" class="cocoon-close" type="button">TUTUP [E]</button>
         </header>
 
+        <div class="cocoon-tabs" role="tablist">
+          <button id="tab-stage1" class="cocoon-tab is-active" type="button" role="tab" aria-selected="true">
+            TAHAP 1: MUTASI DASAR
+          </button>
+          <button id="tab-stage2" class="cocoon-tab" type="button" role="tab" aria-selected="false">
+            TAHAP 2: METAMORFOSIS
+          </button>
+        </div>
+
+        <div id="cocoon-stage2-note" class="cocoon-stage2-note" hidden></div>
         <div id="cocoon-feedback" class="cocoon-feedback" aria-live="polite"></div>
         <div id="cocoon-grid" class="cocoon-grid"></div>
       </div>

@@ -335,6 +335,8 @@ export function createWorld(scene) {
       }
       ecosystem.update(elapsed, delta, playerContext);
     },
+    triggerPlasmaBeam: ecosystem.triggerPlasmaBeam,
+    summonBrood: ecosystem.summonBrood,
   };
 }
 
@@ -608,9 +610,125 @@ function createEcosystem(scene, rng) {
   }
 
   const tmpDir = new THREE.Vector3();
+  const activeBeams = [];
+  const broodDrones = [];
+
+  function damageEnemy(enemy, damage, knockDir, knockForce, onCollectDna) {
+    if (!enemy.active) return false;
+    enemy.hp -= damage;
+    enemy.hitInvulnTimer = 0.32;
+    enemy.flashTimer = 0.14;
+    enemy.knockbackVel.copy(knockDir).multiplyScalar(knockForce);
+
+    if (enemy.hp <= 0) {
+      enemy.active = false;
+      enemy.group.visible = false;
+      enemy.respawnTimer = enemy.respawnDelay;
+      if (onCollectDna) {
+        onCollectDna({ type: enemy.dnaType, amount: enemy.dnaAmount, heal: 0 });
+      }
+      return true;
+    }
+    return false;
+  }
+
+  function createBroodMesh() {
+    const g = new THREE.Group();
+    const bodyMat = new THREE.MeshStandardMaterial({
+      color: PALETTE.spore,
+      emissive: PALETTE.sporeGlow,
+      emissiveIntensity: 0.55,
+      roughness: 0.5,
+      flatShading: true,
+    });
+    const wingMat = new THREE.MeshStandardMaterial({
+      color: PALETTE.chitinDark,
+      roughness: 0.8,
+      flatShading: true,
+    });
+    const body = new THREE.Mesh(new THREE.IcosahedronGeometry(0.32, 0), bodyMat);
+    body.castShadow = true;
+    g.add(body);
+    const beak = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.34, 4), wingMat);
+    beak.rotation.x = Math.PI / 2;
+    beak.position.set(0, 0, 0.32);
+    g.add(beak);
+    return g;
+  }
+
+  function triggerPlasmaBeam(origin, dir, damage, onCollectDna) {
+    const range = 28;
+    const beamGeo = new THREE.CylinderGeometry(0.22, 0.38, range, 6);
+    beamGeo.rotateX(Math.PI / 2);
+    const beamMat = new THREE.MeshBasicMaterial({
+      color: 0x76c7c0,
+      transparent: true,
+      opacity: 0.9,
+    });
+    const beamMesh = new THREE.Mesh(beamGeo, beamMat);
+    const normDir = dir.clone().setY(0).normalize();
+    beamMesh.position
+      .copy(origin)
+      .addScaledVector(normDir, range * 0.5)
+      .setY(origin.y + 1.0);
+    beamMesh.rotation.y = Math.atan2(normDir.x, normDir.z);
+    scene.add(beamMesh);
+    activeBeams.push({ mesh: beamMesh, mat: beamMat, life: 0.24 });
+
+    let hits = 0;
+    for (let i = 0; i < enemies.length; i++) {
+      const enemy = enemies[i];
+      if (!enemy.active) continue;
+      const toEnemyX = enemy.group.position.x - origin.x;
+      const toEnemyZ = enemy.group.position.z - origin.z;
+      const along = toEnemyX * normDir.x + toEnemyZ * normDir.z;
+      if (along < 0 || along > range) continue;
+      const perp = Math.abs(toEnemyX * -normDir.z + toEnemyZ * normDir.x);
+      if (perp <= enemy.hitRadius + 1.35) {
+        damageEnemy(enemy, damage, normDir, 20, onCollectDna);
+        hits++;
+      }
+    }
+    return hits;
+  }
+
+  function summonBrood(origin, count = 3, duration = 14) {
+    for (let i = 0; i < count; i++) {
+      const angle = (i / count) * Math.PI * 2;
+      const mesh = createBroodMesh();
+      mesh.position.set(
+        origin.x + Math.cos(angle) * 2.2,
+        getTerrainHeight(origin.x, origin.z) + 1.1,
+        origin.z + Math.sin(angle) * 2.2
+      );
+      scene.add(mesh);
+      broodDrones.push({
+        mesh,
+        life: duration,
+        attackCooldown: 0,
+        orbitAngle: angle,
+      });
+    }
+  }
 
   return {
+    triggerPlasmaBeam,
+    summonBrood,
     update(elapsed, delta, playerContext) {
+      // Update active plasma beam visuals
+      for (let i = activeBeams.length - 1; i >= 0; i--) {
+        const b = activeBeams[i];
+        b.life -= delta;
+        b.mat.opacity = Math.max(0, b.life / 0.24);
+        b.mesh.scale.set(1 + (0.24 - b.life) * 2.5, 1 + (0.24 - b.life) * 2.5, 1);
+        if (b.life <= 0) {
+          scene.remove(b.mesh);
+          b.mesh.geometry.dispose();
+          b.mat.dispose();
+          activeBeams.splice(i, 1);
+        }
+      }
+
       if (!playerContext) return;
       const {
         position: playerPos,
@@ -619,7 +737,62 @@ function createEcosystem(scene, rng) {
         isInvulnerable,
         onCollectDna,
         onPlayerHit,
+        onPlayerHitEnemy,
       } = playerContext;
+
+      // Update allied Bio-Hive Brood Drones
+      for (let i = broodDrones.length - 1; i >= 0; i--) {
+        const drone = broodDrones[i];
+        drone.life -= delta;
+        if (drone.attackCooldown > 0) drone.attackCooldown -= delta;
+        if (drone.life <= 0) {
+          scene.remove(drone.mesh);
+          broodDrones.splice(i, 1);
+          continue;
+        }
+
+        // Find nearest active enemy within 24 units
+        let nearest = null;
+        let nearestDist = 24;
+        for (let e = 0; e < enemies.length; e++) {
+          const en = enemies[e];
+          if (!en.active) continue;
+          const d = Math.hypot(
+            en.group.position.x - drone.mesh.position.x,
+            en.group.position.z - drone.mesh.position.z
+          );
+          if (d < nearestDist) {
+            nearestDist = d;
+            nearest = en;
+          }
+        }
+
+        if (nearest) {
+          const dx = nearest.group.position.x - drone.mesh.position.x;
+          const dz = nearest.group.position.z - drone.mesh.position.z;
+          const len = Math.max(0.01, Math.hypot(dx, dz));
+          drone.mesh.position.x += (dx / len) * 11 * delta;
+          drone.mesh.position.z += (dz / len) * 11 * delta;
+          drone.mesh.rotation.y = Math.atan2(dx, dz);
+
+          if (len < nearest.hitRadius + 0.7 && drone.attackCooldown <= 0) {
+            drone.attackCooldown = 0.75;
+            tmpDir.set(dx / len, 0, dz / len);
+            damageEnemy(nearest, 14, tmpDir, 10, onCollectDna);
+          }
+        } else {
+          drone.orbitAngle += delta * 2.2;
+          const tx = playerPos.x + Math.cos(drone.orbitAngle) * 2.6;
+          const tz = playerPos.z + Math.sin(drone.orbitAngle) * 2.6;
+          drone.mesh.position.x = THREE.MathUtils.lerp(drone.mesh.position.x, tx, delta * 5);
+          drone.mesh.position.z = THREE.MathUtils.lerp(drone.mesh.position.z, tz, delta * 5);
+        }
+
+        drone.mesh.position.y =
+          getTerrainHeight(drone.mesh.position.x, drone.mesh.position.z) +
+          1.05 +
+          Math.sin(elapsed * 6 + drone.orbitAngle) * 0.18;
+      }
 
       // 1. Update Biomass Spores (Passive)
       for (let i = 0; i < spores.length; i++) {
@@ -741,20 +914,13 @@ function createEcosystem(scene, rng) {
         // Player <-> Enemy combat collision
         const updatedDist = Math.hypot(playerPos.x - pos.x, playerPos.z - pos.z);
         if (isAttacking && enemy.hitInvulnTimer <= 0 && updatedDist < enemy.hitRadius + 0.9) {
-          enemy.hp -= attackDamage;
-          enemy.hitInvulnTimer = 0.35;
-          enemy.flashTimer = 0.14;
-
           tmpDir.set(pos.x - playerPos.x, 0, pos.z - playerPos.z);
           if (tmpDir.lengthSq() < 0.0001) tmpDir.set(0, 0, 1);
           tmpDir.normalize();
-          enemy.knockbackVel.copy(tmpDir).multiplyScalar(18);
 
-          if (enemy.hp <= 0) {
-            enemy.active = false;
-            enemy.group.visible = false;
-            enemy.respawnTimer = enemy.respawnDelay;
-            onCollectDna({ type: enemy.dnaType, amount: enemy.dnaAmount, heal: 0 });
+          damageEnemy(enemy, attackDamage, tmpDir, 18, onCollectDna);
+          if (onPlayerHitEnemy) {
+            onPlayerHitEnemy(attackDamage);
           }
         } else if (
           !isInvulnerable &&
