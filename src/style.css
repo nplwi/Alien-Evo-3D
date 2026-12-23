@@ -737,6 +737,70 @@ canvas {
   color: #a8c454;
 }
 
+.lifepath-badge.is-explorer {
+  color: #76c7c0;
+}
+
+.hud-behavior {
+  padding: 8px 10px;
+}
+
+.behavior-title {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #c9b48e;
+  margin-bottom: 6px;
+}
+
+.behavior-bars {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px 10px;
+}
+
+.behavior-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.behavior-row-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 9px;
+  font-weight: 700;
+  color: #c9b48e;
+}
+
+.behavior-track {
+  width: 100%;
+  height: 5px;
+  background-color: #2b2119;
+  border: 1px solid #493b2c;
+  overflow: hidden;
+}
+
+.behavior-fill {
+  height: 100%;
+  background-color: #d99b43;
+  transition: width 0.2s ease;
+}
+
+.behavior-fill.is-notoriety {
+  background-color: #d45d3b;
+}
+
+.behavior-fill.is-exploration {
+  background-color: #76c7c0;
+}
+
+.behavior-fill.is-leadership,
+.behavior-fill.is-commerce,
+.behavior-fill.is-diplomacy {
+  background-color: #a8c454;
+}
+
 .interact-prompt {
   position: fixed;
   bottom: 64px;

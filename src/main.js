@@ -2,6 +2,7 @@ import './style.css';
 import * as THREE from 'three';
 import { createWorld, getTerrainHeight, BIOMES } from './world.js';
 import { createPlayer, lerpAngle, EVOLUTION_PATHS } from './creature.js';
+import { createBehaviorSystem, VECTOR_LABELS } from './behavior.js';
 import {
   createEvolutionUI,
   createGameMenuUI,
@@ -60,6 +61,7 @@ const hpTrackEl = document.querySelector('.hp-track');
 const modeBadgeEl = document.getElementById('mode-badge');
 const evoTitleBadgeEl = document.getElementById('evo-title-badge');
 const lifePathBadgeEl = document.getElementById('lifepath-badge');
+const behaviorBarsEl = document.getElementById('behavior-bars');
 const biomeBadgeEl = document.getElementById('biome-badge');
 const interactPromptEl = document.getElementById('interact-prompt');
 const warpPromptEl = document.getElementById('warp-prompt');
@@ -106,17 +108,15 @@ function isWarpGateUnlocked() {
   );
 }
 
-function getLifePathStatus() {
-  if (playerState.reputation.merchantAttacks > 0) {
-    return { label: 'BAJAK LAUT / OUTLAW', cls: 'is-outlaw' };
+const behavior = createBehaviorSystem();
+
+function addBehavior(key, amount) {
+  const prevTitle = behavior.computeDynamicTitle().title;
+  behavior.addVector(key, amount);
+  const next = behavior.computeDynamicTitle();
+  if (next.title !== prevTitle) {
+    notifications.push(`GELAR BARU: ${next.title}`, 'chitin');
   }
-  if (playerState.reputation.raiderKills >= 2) {
-    return { label: 'PEMBURU LIAR', cls: 'is-hunter' };
-  }
-  if (playerState.reputation.colonyTrades >= 1 || player.evolutionPath === 'biohive') {
-    return { label: 'PEMIMPIN / PELINDUNG', cls: 'is-protector' };
-  }
-  return { label: 'PENGEMBARA', cls: '' };
 }
 
 let gamePhase = 'menu'; // 'menu' | 'playing' | 'respawn' | 'gameover'
@@ -146,6 +146,8 @@ function writeSave() {
       mutations: { ...player.mutationLevels },
       evolutionPath: player.evolutionPath,
       reputation: { ...playerState.reputation },
+      behaviorVectors: { ...behavior.vectors },
+      dynamicTitle: behavior.computeDynamicTitle().title,
       discoveredSpecies: { ...playerState.discoveredSpecies },
       signatureBonuses: { ...playerState.signatureBonuses },
       updatedAt: Date.now(),
@@ -194,10 +196,29 @@ function updateHud() {
     if (path) evoTitleBadgeEl.classList.add(`is-${path.id}`);
   }
   if (lifePathBadgeEl) {
-    const life = getLifePathStatus();
-    lifePathBadgeEl.textContent = life.label;
+    const life = behavior.computeDynamicTitle();
+    lifePathBadgeEl.textContent = life.title;
     lifePathBadgeEl.className = 'lifepath-badge';
     if (life.cls) lifePathBadgeEl.classList.add(life.cls);
+  }
+  if (behaviorBarsEl) {
+    behaviorBarsEl.innerHTML = '';
+    for (const [key, label] of Object.entries(VECTOR_LABELS)) {
+      const val = Math.round(behavior.vectors[key] || 0);
+      const pct = Math.min(100, val);
+      const row = document.createElement('div');
+      row.className = 'behavior-row';
+      row.innerHTML = `
+        <div class="behavior-row-head">
+          <span>${label}</span>
+          <span>${val}</span>
+        </div>
+        <div class="behavior-track">
+          <div class="behavior-fill is-${key}" style="width: ${pct}%"></div>
+        </div>
+      `;
+      behaviorBarsEl.appendChild(row);
+    }
   }
   if (biomeBadgeEl) {
     const biome = BIOMES[playerState.biomeIndex % BIOMES.length];
@@ -245,6 +266,8 @@ const tradeUI = createTradeUI({
     if (itemName === 'Biomass Core') {
       playerState.biomassCores += 1;
     }
+    addBehavior('commerce', 12);
+    addBehavior('diplomacy', 6);
     notifications.push(`BARTER: ${itemName.toUpperCase()}`, 'basic');
   },
 });
@@ -261,6 +284,7 @@ const warpUI = createWarpUI({
     playerState.currentPlanetConquered = true;
     playerState.conqueredPlanets += 1;
     world.summonBrood(player.group.position, 3, 25);
+    addBehavior('leadership', 14);
     notifications.push('PLANET DITAKLUKKAN! +3 PENJAGA', 'basic');
     updateHud();
     writeSave();
@@ -271,6 +295,7 @@ const warpUI = createWarpUI({
     const biome = world.applyBiome(playerState.biomeIndex);
     resetPlayerPositionAndVelocity();
     snapCameraToPlayer();
+    addBehavior('exploration', 16);
     notifications.push(`MENDARAT DI ${biome.name.toUpperCase()}!`, 'chitin');
     updateHud();
     writeSave();
@@ -339,6 +364,7 @@ function startNewRun(mode) {
   playerState.reputation.colonyTrades = 0;
   playerState.discoveredSpecies = {};
   playerState.signatureBonuses = { attack: 0, maxHp: 0, speed: 0 };
+  behavior.setVectors({});
 
   world.applyBiome(0);
   for (const key of Object.keys(player.mutationLevels)) {
@@ -388,6 +414,7 @@ function continueSavedRun() {
     maxHp: Number(sig.maxHp) || 0,
     speed: Number(sig.speed) || 0,
   };
+  behavior.setVectors(saved.behaviorVectors || {});
 
   world.applyBiome(playerState.biomeIndex);
   for (const key of Object.keys(player.mutationLevels)) {
@@ -627,6 +654,8 @@ function updatePlayer(delta) {
       notifications.push('POUNCE / BITE!', 'chitin');
     } else if (player.evolutionPath === 'biohive') {
       world.summonBrood(player.group.position, 3, 14);
+      addBehavior('leadership', 5);
+      updateHud();
       notifications.push('3 BROOD DIPANGGIL!', 'basic');
     } else if (player.evolutionPath === 'cyber') {
       const beamDamage = 48 + player.stats.attackBonus;
@@ -734,7 +763,13 @@ function handleDiscoverSpecies(species) {
   const prevCount = playerState.discoveredSpecies[species.id] || 0;
   playerState.discoveredSpecies[species.id] = prevCount + 1;
 
+  addBehavior('aggression', 3);
+  if (player.evolutionPath === 'biohive') {
+    addBehavior('leadership', 2);
+  }
+
   if (prevCount === 0) {
+    addBehavior('exploration', 8);
     const sig = species.signatureDna;
     if (sig.statKey === 'attack') playerState.signatureBonuses.attack += sig.statValue;
     else if (sig.statKey === 'speed') playerState.signatureBonuses.speed += sig.statValue;
@@ -747,31 +782,34 @@ function handleDiscoverSpecies(species) {
       `SPESIES BARU: ${species.name.toUpperCase()} (${sig.statBonusLabel})`,
       'chitin'
     );
-    updateHud();
+  } else {
+    addBehavior('exploration', 2);
   }
+  updateHud();
   writeSave();
 }
 
 function handleReputationEvent(evt) {
-  const prevLabel = getLifePathStatus().label;
   if (evt === 'attack_merchant') {
     if (playerState.reputation.merchantAttacks === 0) {
       notifications.push('KOLONI MENJADI MUSUH!', 'damage');
     }
     playerState.reputation.merchantAttacks += 1;
+    addBehavior('notoriety', 18);
+    addBehavior('aggression', 4);
   } else if (evt === 'kill_raider') {
     playerState.reputation.raiderKills += 1;
+    addBehavior('aggression', 6);
   } else if (evt === 'kill_boss') {
     playerState.reputation.raiderKills += 2;
+    addBehavior('aggression', 14);
+    addBehavior('exploration', 4);
     notifications.push('ALPHA BOSS DIKALAHKAN!', 'chitin');
   } else if (evt === 'loot_artifact') {
+    addBehavior('exploration', 5);
     notifications.push('ARTIFACT DNA LANGKA!', 'chitin');
   }
 
-  const nextLabel = getLifePathStatus().label;
-  if (nextLabel !== prevLabel) {
-    notifications.push(`GELAR BARU: ${nextLabel}`, 'chitin');
-  }
   updateHud();
   writeSave();
 }
