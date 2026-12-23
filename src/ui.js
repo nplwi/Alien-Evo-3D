@@ -1,6 +1,8 @@
 import { MUTATION_DEFS, EVOLUTION_PATHS, getMutationCost } from './creature.js';
 import { GALAXY_PLANETS, CIV_LABELS } from './galaxy.js';
-import { generatePlanetSpecies } from './speciesGenerator.js';
+import { generatePlanetSpecies, GENE_SLOTS } from './speciesGenerator.js';
+
+const SPLICE_BIOMASS_COST = 2;
 
 /**
  * Creates and manages the Cocoon / Evolution modal UI (Stage 1 & Stage 2 branching).
@@ -20,9 +22,10 @@ export function createEvolutionUI({ player, playerState, baseMaxHp, onHudUpdate,
   let feedbackTimeout = null;
 
   function isStage2Unlocked() {
+    const splicedCount = Object.values(player.splicedGenes || {}).filter(Boolean).length;
     const levels = Object.values(player.mutationLevels);
     const total = levels.reduce((sum, lv) => sum + lv, 0);
-    return total >= 12 || levels.some((lv) => lv >= 4);
+    return splicedCount >= 3 || total >= 12 || levels.some((lv) => lv >= 4);
   }
 
   function showFeedback(text) {
@@ -96,6 +99,33 @@ export function createEvolutionUI({ player, playerState, baseMaxHp, onHudUpdate,
     showFeedback(`METAMORFOSIS SEMPURNA: ${path.title}!`);
   }
 
+  function handleSplice(slotId, gene) {
+    if (gene && playerState.dna.basic < SPLICE_BIOMASS_COST) return;
+
+    if (gene) {
+      playerState.dna.basic -= SPLICE_BIOMASS_COST;
+    }
+
+    const prevMaxHp = playerState.maxHp;
+    player.applyGeneSplice(slotId, gene);
+    playerState.maxHp =
+      baseMaxHp + player.stats.maxHpBonus + (playerState.signatureBonuses?.maxHp || 0);
+    if (playerState.maxHp > prevMaxHp) {
+      playerState.hp = Math.min(playerState.maxHp, playerState.hp + (playerState.maxHp - prevMaxHp));
+    } else if (playerState.hp > playerState.maxHp) {
+      playerState.hp = playerState.maxHp;
+    }
+
+    onHudUpdate();
+    if (onSave) onSave();
+    refresh(slotId);
+    showFeedback(
+      gene
+        ? `GENE SPLICED: ${gene.speciesName.toUpperCase()} (${gene.traitName.toUpperCase()})`
+        : `SLOT ${slotId.toUpperCase()} DIKEMBALIKAN KE ASLI`
+    );
+  }
+
   function refresh(justUpgradedId = null) {
     if (!grid) return;
     grid.innerHTML = '';
@@ -113,41 +143,83 @@ export function createEvolutionUI({ player, playerState, baseMaxHp, onHudUpdate,
     }
 
     if (activeTab === 'stage1') {
-      if (stage2NoteEl) stage2NoteEl.hidden = true;
+      const bankList = Object.values(playerState.geneBank || {});
+      if (stage2NoteEl) {
+        stage2NoteEl.hidden = false;
+        stage2NoteEl.textContent = `GENE BANK: ${bankList.length} GEN SPESIES TERKUMPUL · BIAYA PASANG: ${SPLICE_BIOMASS_COST} DNA DASAR (BIOMASSA). Pasang minimal 3 slot untuk membuka Tahap 2.`;
+      }
 
-      for (const def of Object.values(MUTATION_DEFS)) {
-        const currentLv = player.mutationLevels[def.id] || 0;
-        const isMax = currentLv >= def.maxLevel;
-        const nextLv = currentLv + 1;
-        const cost = getMutationCost(def.id, nextLv);
-        const affordable = !isMax && canAfford(cost);
+      for (const slot of GENE_SLOTS) {
+        const currentGene = player.splicedGenes[slot.id];
+        const matchingGenes = bankList.filter((g) => g.partType === slot.id);
 
         const card = document.createElement('div');
         card.className = 'evo-card';
-        if (justUpgradedId === def.id) {
-          card.classList.add('is-upgraded');
-        }
+        if (currentGene) card.classList.add('is-chosen');
+        if (justUpgradedId === slot.id) card.classList.add('is-upgraded');
 
         card.innerHTML = `
           <div class="evo-card-top">
-            <span class="evo-slot">${def.slotLabel}</span>
-            <span class="evo-level">LV ${currentLv} / ${def.maxLevel}</span>
+            <span class="evo-slot">${slot.label.toUpperCase()}</span>
+            <span class="evo-level">${currentGene ? currentGene.archetype.toUpperCase() : 'BAWAAN ASLI'}</span>
           </div>
-          <h3 class="evo-name">${def.name}</h3>
-          <p class="evo-effect">${def.effectText}</p>
-          <div class="evo-cost">
-            ${isMax ? '<span class="cost-chip">EVOLUSI MAKSIMAL</span>' : formatCostBadges(cost)}
-          </div>
+          <h3 class="evo-name">${currentGene ? currentGene.speciesName : 'Anatomi Asli'}</h3>
+          <p class="evo-effect">
+            ${
+              currentGene
+                ? `Trait: <strong>${currentGene.traitName}</strong> — ${currentGene.traitDesc}`
+                : 'Belum ada gen hibrida terpasang pada slot ini.'
+            }
+          </p>
         `;
 
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'evo-btn';
-        btn.textContent = isMax ? 'MAKSIMAL' : affordable ? `EVOLUSI KE LV ${nextLv}` : 'DNA KURANG';
-        btn.disabled = isMax || !affordable;
-        btn.addEventListener('click', () => handleUpgrade(def.id));
+        if (matchingGenes.length > 0) {
+          const select = document.createElement('select');
+          select.className = 'cocoon-close';
+          select.style.width = '100%';
+          select.style.marginBottom = '6px';
 
-        card.appendChild(btn);
+          for (const g of matchingGenes) {
+            const opt = document.createElement('option');
+            opt.value = g.speciesId;
+            opt.textContent = `${g.speciesName} (${g.archetype} · ${g.traitName})`;
+            if (currentGene && currentGene.speciesId === g.speciesId) {
+              opt.selected = true;
+            }
+            select.appendChild(opt);
+          }
+          card.appendChild(select);
+
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'evo-btn';
+          const canSplice = playerState.dna.basic >= SPLICE_BIOMASS_COST;
+          btn.textContent = canSplice
+            ? `PASANG GEN (${SPLICE_BIOMASS_COST} DASAR)`
+            : `BUTUH ${SPLICE_BIOMASS_COST} DNA DASAR`;
+          btn.disabled = !canSplice;
+          btn.addEventListener('click', () => {
+            const chosen = matchingGenes.find((g) => g.speciesId === select.value);
+            if (chosen) handleSplice(slot.id, chosen);
+          });
+          card.appendChild(btn);
+        } else {
+          const hint = document.createElement('p');
+          hint.className = 'evo-effect';
+          hint.textContent = 'Serap spesies liar dengan gen slot ini untuk membuka.';
+          card.appendChild(hint);
+        }
+
+        if (currentGene) {
+          const resetBtn = document.createElement('button');
+          resetBtn.type = 'button';
+          resetBtn.className = 'cocoon-close';
+          resetBtn.style.marginTop = '4px';
+          resetBtn.textContent = 'LEPAS GEN (KEMBALI ASLI)';
+          resetBtn.addEventListener('click', () => handleSplice(slot.id, null));
+          card.appendChild(resetBtn);
+        }
+
         grid.appendChild(card);
       }
       return;

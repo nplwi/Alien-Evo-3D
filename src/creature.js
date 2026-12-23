@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createSpeciesMaterial } from './speciesGenerator.js';
 
 const CREATURE_PALETTE = {
   skin: 0x4e663b,
@@ -291,7 +292,255 @@ export function createPlayer() {
     moveSpeedBonus: 0,
     dashSpeedBonus: 0,
     hpRegenPerSec: 0,
+    gravityScale: 1,
+    jumpBonus: 0,
+    contactPoison: 0,
+    thornsDamage: 0,
+    diplomacyMultiplier: 1,
   };
+
+  const splicedGenes = {
+    torso: null,
+    head: null,
+    limbs: null,
+    back: null,
+    tail: null,
+  };
+
+  const spliceMeshes = {
+    torso: new THREE.Group(),
+    head: new THREE.Group(),
+    limbs: new THREE.Group(),
+    back: new THREE.Group(),
+    tail: new THREE.Group(),
+  };
+  bodyGroup.add(spliceMeshes.torso);
+  headGroup.add(spliceMeshes.head);
+  bodyGroup.add(spliceMeshes.limbs);
+  backGroup.add(spliceMeshes.back);
+  tailGroup.add(spliceMeshes.tail);
+
+  // Move base default meshes into spliceMeshes so they can be swapped cleanly
+  bodyGroup.remove(torso);
+  bodyGroup.remove(belly);
+  spliceMeshes.torso.add(torso, belly);
+
+  headGroup.remove(head);
+  headGroup.remove(snout);
+  headGroup.remove(leftEye);
+  headGroup.remove(rightEye);
+  spliceMeshes.head.add(head, snout, leftEye, rightEye);
+
+  const defaultBackNubs = backGroup.children.filter((c) => c !== spliceMeshes.back);
+  for (const nub of defaultBackNubs) {
+    backGroup.remove(nub);
+    spliceMeshes.back.add(nub);
+  }
+
+  tailGroup.remove(tail);
+  spliceMeshes.tail.add(tail);
+
+  const defaultLegs = legs.slice();
+  for (const l of defaultLegs) {
+    bodyGroup.remove(l.pivot);
+    spliceMeshes.limbs.add(l.pivot);
+  }
+
+  function clearGroup(grp) {
+    while (grp.children.length > 0) {
+      grp.remove(grp.children[0]);
+    }
+  }
+
+  function recalcStats() {
+    stats.attackBonus = mutationLevels.horns * 8;
+    stats.maxHpBonus = mutationLevels.shell * 25;
+    stats.damageReduction = Math.min(0.55, mutationLevels.shell * 0.12);
+    stats.moveSpeedBonus = mutationLevels.tail * 1.6;
+    stats.dashSpeedBonus = mutationLevels.tail * 3.5;
+    stats.hpRegenPerSec = mutationLevels.biolum * 1.8;
+    stats.gravityScale = 1;
+    stats.jumpBonus = 0;
+    stats.contactPoison = 0;
+    stats.thornsDamage = 0;
+    stats.diplomacyMultiplier = 1;
+
+    for (const gene of Object.values(splicedGenes)) {
+      if (!gene) continue;
+      if (gene.traitId === 'slime_regen') stats.hpRegenPerSec += 2.5;
+      else if (gene.traitId === 'glide') stats.gravityScale = Math.min(stats.gravityScale, 0.55);
+      else if (gene.traitId === 'high_jump') stats.jumpBonus += 4.5;
+      else if (gene.traitId === 'contact_poison') stats.contactPoison += 10;
+      else if (gene.traitId === 'thorns_shell') {
+        stats.damageReduction = Math.min(0.65, stats.damageReduction + 0.15);
+        stats.thornsDamage += 8;
+      } else if (gene.traitId === 'quad_speed') {
+        stats.moveSpeedBonus += 3.2;
+        stats.dashSpeedBonus += 5.0;
+      } else if (gene.traitId === 'diplomacy_aura') {
+        stats.maxHpBonus += 15;
+        stats.diplomacyMultiplier += 0.35;
+      }
+    }
+  }
+
+  function buildHybridSlot(slot, gene) {
+    const container = spliceMeshes[slot];
+    clearGroup(container);
+
+    if (!gene) {
+      // Restore default base parts
+      if (slot === 'torso') container.add(torso, belly);
+      else if (slot === 'head') container.add(head, snout, leftEye, rightEye);
+      else if (slot === 'back') container.add(...defaultBackNubs);
+      else if (slot === 'tail') container.add(tail);
+      else if (slot === 'limbs') {
+        legs.length = 0;
+        for (const l of defaultLegs) {
+          container.add(l.pivot);
+          legs.push(l);
+        }
+      }
+      return;
+    }
+
+    const mainMat = createSpeciesMaterial(gene.color, gene.materialType, gene.accentColor);
+    const accentMat = createSpeciesMaterial(
+      gene.accentColor,
+      gene.materialType === 'biolum' ? 'biolum' : 'rough',
+      gene.accentColor
+    );
+
+    if (slot === 'torso') {
+      if (gene.archetype === 'humanoid') {
+        const t = new THREE.Mesh(new THREE.CapsuleGeometry(0.42, 0.8, 4, 7), mainMat);
+        t.castShadow = true;
+        container.add(t);
+      } else if (gene.archetype === 'slime') {
+        const b = new THREE.Mesh(new THREE.IcosahedronGeometry(0.65, 1), mainMat);
+        b.scale.set(1.2, 0.85, 1.2);
+        b.castShadow = true;
+        container.add(b);
+      } else if (gene.archetype === 'insectoid') {
+        for (let i = 0; i < 3; i++) {
+          const seg = new THREE.Mesh(new THREE.DodecahedronGeometry(0.4 - i * 0.04, 0), i === 1 ? accentMat : mainMat);
+          seg.position.set(0, 0, 0.35 - i * 0.38);
+          seg.castShadow = true;
+          container.add(seg);
+        }
+      } else if (gene.archetype === 'floater') {
+        const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.6, 0), mainMat);
+        core.scale.set(1.1, 0.9, 1.15);
+        core.castShadow = true;
+        container.add(core);
+      } else {
+        const q = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.62, 1.25), mainMat);
+        q.castShadow = true;
+        container.add(q);
+      }
+    } else if (slot === 'head') {
+      const h = new THREE.Mesh(
+        gene.archetype === 'slime'
+          ? new THREE.SphereGeometry(0.42, 8, 6)
+          : new THREE.DodecahedronGeometry(0.42, 0),
+        mainMat
+      );
+      h.castShadow = true;
+      container.add(h);
+
+      if (gene.archetype === 'insectoid') {
+        for (const side of [-1, 1]) {
+          const pincer = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.4, 4), accentMat);
+          pincer.rotation.x = Math.PI / 2;
+          pincer.position.set(side * 0.22, -0.06, 0.48);
+          container.add(pincer);
+        }
+      } else {
+        const sn = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.42, 5), accentMat);
+        sn.rotation.x = Math.PI / 2;
+        sn.position.set(0, -0.05, 0.44);
+        container.add(sn);
+      }
+      container.add(leftEye, rightEye);
+    } else if (slot === 'limbs') {
+      legs.length = 0;
+      const count = gene.archetype === 'insectoid' ? 6 : gene.archetype === 'humanoid' ? 2 : 4;
+      const limbGeo =
+        gene.archetype === 'insectoid'
+          ? new THREE.BoxGeometry(0.1, 0.6, 0.1)
+          : new THREE.CapsuleGeometry(0.15, 0.36, 3, 6);
+
+      for (let i = 0; i < count; i++) {
+        const side = i % 2 === 0 ? -1 : 1;
+        const row = Math.floor(i / 2);
+        const zPos = count === 2 ? 0 : count === 6 ? 0.45 - row * 0.45 : 0.42 - row * 0.84;
+        const xPos = side * (gene.archetype === 'insectoid' ? 0.56 : 0.44);
+
+        const pivot = new THREE.Group();
+        pivot.position.set(xPos, -0.22, zPos);
+
+        const lm = new THREE.Mesh(limbGeo, mainMat);
+        lm.position.y = -0.22;
+        if (gene.archetype === 'insectoid') lm.rotation.z = side * -0.28;
+        lm.castShadow = true;
+        pivot.add(lm);
+
+        const foot = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.18, 4), accentMat);
+        foot.position.set(0, -0.48, 0.04);
+        pivot.add(foot);
+
+        container.add(pivot);
+        legs.push({ pivot, phase: (i % 2 === 0 ? 0 : Math.PI) + row * 0.8 });
+      }
+    } else if (slot === 'back') {
+      if (gene.archetype === 'floater' || gene.extraLimb === 'wings') {
+        for (const side of [-1, 1]) {
+          const wing = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.08, 0.55), accentMat);
+          wing.position.set(side * 0.65, 0.18, -0.05);
+          wing.rotation.z = side * 0.35;
+          wing.castShadow = true;
+          container.add(wing);
+        }
+      } else {
+        for (let i = 0; i < 4; i++) {
+          const plate = new THREE.Mesh(
+            new THREE.ConeGeometry(0.16, 0.42, 5),
+            i % 2 === 0 ? mainMat : accentMat
+          );
+          plate.position.set(0, 0.12, 0.32 - i * 0.25);
+          plate.rotation.x = -0.35;
+          plate.castShadow = true;
+          container.add(plate);
+        }
+      }
+    } else if (slot === 'tail') {
+      if (gene.archetype === 'serpentine') {
+        for (let i = 0; i < 4; i++) {
+          const seg = new THREE.Mesh(
+            new THREE.DodecahedronGeometry(0.24 - i * 0.04, 0),
+            i % 2 === 0 ? mainMat : accentMat
+          );
+          seg.position.set(Math.sin(i) * 0.1, 0.02, -0.25 - i * 0.34);
+          seg.castShadow = true;
+          container.add(seg);
+        }
+      } else {
+        const tl = new THREE.Mesh(new THREE.ConeGeometry(0.26, 1.15, 6), mainMat);
+        tl.rotation.x = -Math.PI / 2 + 0.18;
+        tl.position.set(0, 0.06, -0.5);
+        tl.castShadow = true;
+        container.add(tl);
+      }
+    }
+  }
+
+  function applyGeneSplice(slot, gene) {
+    if (!(slot in splicedGenes)) return;
+    splicedGenes[slot] = gene || null;
+    buildHybridSlot(slot, gene || null);
+    recalcStats();
+    mutationPulseTimer = 0.65;
+  }
 
   let walkCycle = 0;
   let mutationPulseTimer = 0;
@@ -673,12 +922,7 @@ export function createPlayer() {
     }
 
     // Recalculate derived stats
-    stats.attackBonus = mutationLevels.horns * 8;
-    stats.maxHpBonus = mutationLevels.shell * 25;
-    stats.damageReduction = Math.min(0.55, mutationLevels.shell * 0.12);
-    stats.moveSpeedBonus = mutationLevels.tail * 1.6;
-    stats.dashSpeedBonus = mutationLevels.tail * 3.5;
-    stats.hpRegenPerSec = mutationLevels.biolum * 1.8;
+    recalcStats();
 
     // Trigger short visual celebration pulse
     mutationPulseTimer = 0.65;
@@ -694,10 +938,12 @@ export function createPlayer() {
     },
     stats,
     mutationLevels,
+    splicedGenes,
     get evolutionPath() {
       return currentEvolutionPath;
     },
     applyMutation,
+    applyGeneSplice,
     applyEvolutionPath,
     update(elapsed, delta, { speedRatio, isGrounded, verticalVelocity }) {
       if (speedRatio > 0.02 && isGrounded) {

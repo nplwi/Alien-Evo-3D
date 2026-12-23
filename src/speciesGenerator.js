@@ -13,6 +13,54 @@ export const MATERIAL_TYPES = ['rough', 'slime', 'cyber', 'biolum'];
 export const EXTRA_LIMBS = ['none', 'horns', 'spines', 'wings', 'tentacles'];
 export const AI_TRAITS = ['passive', 'timid', 'territorial', 'aggressive', 'intelligent'];
 
+export const GENE_SLOTS = [
+  { id: 'torso', label: 'Torso / Bentuk Dasar' },
+  { id: 'head', label: 'Kepala' },
+  { id: 'limbs', label: 'Anggota Gerak / Kaki' },
+  { id: 'back', label: 'Punggung / Sayap' },
+  { id: 'tail', label: 'Ekor / Senjata' },
+];
+
+export const GENE_TRAITS = {
+  slime_regen: {
+    id: 'slime_regen',
+    name: 'Regenerasi Lendir',
+    desc: '+2.5 Regen HP/dtk secara pasif.',
+  },
+  glide: {
+    id: 'glide',
+    name: 'Melayang / Glide',
+    desc: 'Mengurangi gravitasi jatuh 45% saat melompat.',
+  },
+  high_jump: {
+    id: 'high_jump',
+    name: 'Lompatan Tinggi',
+    desc: '+4.5 Kekuatan lompatan vertikal.',
+  },
+  contact_poison: {
+    id: 'contact_poison',
+    name: 'Racun Kontak',
+    desc: '+10 Damage racun tambahan saat menabrak musuh.',
+  },
+  thorns_shell: {
+    id: 'thorns_shell',
+    name: 'Cangkang Pantul',
+    desc: '+15% Armor & pantulkan 8 damage ke penyerang.',
+  },
+  quad_speed: {
+    id: 'quad_speed',
+    name: 'Kecepatan Quadruped',
+    desc: '+3.2 Kecepatan gerak & +5 kecepatan Dash.',
+  },
+  diplomacy_aura: {
+    id: 'diplomacy_aura',
+    name: 'Aura Diplomasi',
+    desc: '+15 Max HP & +35% perolehan Diplomasi/Dagang.',
+  },
+};
+
+const TRAIT_KEYS = Object.keys(GENE_TRAITS);
+
 const NAME_PREFIXES = [
   'Vex', 'Myco', 'Kril', 'Zor', 'Thal', 'Ochre', 'Gloom',
   'Silik', 'Brak', 'Nyx', 'Lich', 'Spora', 'Cora', 'Drak',
@@ -128,8 +176,13 @@ export function generatePlanetSpecies(seed, biomePalette, count = 28) {
         ? Math.round(42 * sizeScale)
         : Math.round(28 * sizeScale);
 
+    const partType = GENE_SLOTS[i % GENE_SLOTS.length].id;
+    const traitKey = pick(rng, TRAIT_KEYS);
+    const trait = GENE_TRAITS[traitKey];
+    const id = `sp_${seed}_${i}`;
+
     speciesList.push({
-      id: `sp_${seed}_${i}`,
+      id,
       index: i + 1,
       name,
       archetype,
@@ -143,13 +196,26 @@ export function generatePlanetSpecies(seed, biomePalette, count = 28) {
       damage: aiTrait === 'passive' || aiTrait === 'timid' ? 0 : Math.round(10 * sizeScale),
       speed: archetype === 'floater' || archetype === 'serpentine' ? 6.4 : 4.8,
       signatureDna,
+      gene: {
+        speciesId: id,
+        speciesName: name,
+        partType,
+        traitId: trait.id,
+        traitName: trait.name,
+        traitDesc: trait.desc,
+        archetype,
+        color: primaryColor,
+        accentColor,
+        materialType,
+        extraLimb,
+      },
     });
   }
 
   return speciesList;
 }
 
-function createSpeciesMaterial(color, materialType, accentColor) {
+export function createSpeciesMaterial(color, materialType, accentColor) {
   if (materialType === 'slime') {
     return new THREE.MeshStandardMaterial({
       color,

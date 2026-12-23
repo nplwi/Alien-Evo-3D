@@ -100,6 +100,7 @@ const playerState = {
     colonyTrades: 0,
   },
   discoveredSpecies: {},
+  geneBank: {},
   signatureBonuses: {
     attack: 0,
     maxHp: 0,
@@ -118,7 +119,11 @@ const behavior = createBehaviorSystem();
 
 function addBehavior(key, amount) {
   const prevTitle = behavior.computeDynamicTitle().title;
-  behavior.addVector(key, amount);
+  const scaled =
+    (key === 'diplomacy' || key === 'commerce') && player.stats.diplomacyMultiplier > 1
+      ? Math.round(amount * player.stats.diplomacyMultiplier)
+      : amount;
+  behavior.addVector(key, scaled);
   const next = behavior.computeDynamicTitle();
   if (next.title !== prevTitle) {
     notifications.push(`GELAR BARU: ${next.title}`, 'chitin');
@@ -156,6 +161,8 @@ function writeSave() {
       behaviorVectors: { ...behavior.vectors },
       dynamicTitle: behavior.computeDynamicTitle().title,
       discoveredSpecies: { ...playerState.discoveredSpecies },
+      geneBank: { ...playerState.geneBank },
+      splicedGenes: { ...player.splicedGenes },
       signatureBonuses: { ...playerState.signatureBonuses },
       updatedAt: Date.now(),
     };
@@ -510,12 +517,16 @@ function startNewRun(mode) {
   playerState.reputation.merchantAttacks = 0;
   playerState.reputation.colonyTrades = 0;
   playerState.discoveredSpecies = {};
+  playerState.geneBank = {};
   playerState.signatureBonuses = { attack: 0, maxHp: 0, speed: 0 };
   behavior.setVectors({});
 
   world.applyPlanet(0, null);
   for (const key of Object.keys(player.mutationLevels)) {
     player.applyMutation(key, 0);
+  }
+  for (const slot of Object.keys(player.splicedGenes)) {
+    player.applyGeneSplice(slot, null);
   }
   player.applyEvolutionPath(null);
   skillCooldownTimer = 0;
@@ -557,6 +568,7 @@ function continueSavedRun() {
   playerState.reputation.merchantAttacks = Number(rep.merchantAttacks) || 0;
   playerState.reputation.colonyTrades = Number(rep.colonyTrades) || 0;
   playerState.discoveredSpecies = { ...(saved.discoveredSpecies || {}) };
+  playerState.geneBank = { ...(saved.geneBank || {}) };
   const sig = saved.signatureBonuses || {};
   playerState.signatureBonuses = {
     attack: Number(sig.attack) || 0,
@@ -571,6 +583,10 @@ function continueSavedRun() {
   for (const key of Object.keys(player.mutationLevels)) {
     const lv = Number(saved.mutations[key]) || 0;
     player.applyMutation(key, lv);
+  }
+  const savedSplices = saved.splicedGenes || {};
+  for (const slot of Object.keys(player.splicedGenes)) {
+    player.applyGeneSplice(slot, savedSplices[slot] || null);
   }
   player.applyEvolutionPath(saved.evolutionPath || null);
   skillCooldownTimer = 0;
@@ -918,14 +934,15 @@ function updatePlayer(delta) {
   }
 
   if (jumpQueued && isGrounded && jumpCooldownTimer <= 0) {
-    verticalVelocity = JUMP_VELOCITY;
+    verticalVelocity = JUMP_VELOCITY + player.stats.jumpBonus;
     isGrounded = false;
     jumpCooldownTimer = JUMP_COOLDOWN;
   }
   jumpQueued = false;
 
   const planet = GALAXY_PLANETS[playerState.biomeIndex % GALAXY_PLANETS.length];
-  verticalVelocity -= GRAVITY * planet.gravity * delta;
+  const fallFactor = verticalVelocity < 0 ? player.stats.gravityScale : 1;
+  verticalVelocity -= GRAVITY * planet.gravity * fallFactor * delta;
   player.group.position.y += verticalVelocity * delta;
 
   const groundY = getTerrainHeight(player.group.position.x, player.group.position.z);
@@ -979,6 +996,14 @@ function handleCollectDna({ type, amount, heal }) {
 function handleDiscoverSpecies(species) {
   const prevCount = playerState.discoveredSpecies[species.id] || 0;
   playerState.discoveredSpecies[species.id] = prevCount + 1;
+
+  if (species.gene && !playerState.geneBank[species.id]) {
+    playerState.geneBank[species.id] = { ...species.gene };
+    notifications.push(
+      `GEN BARU: ${species.name.toUpperCase()} (${species.gene.partType.toUpperCase()})`,
+      'basic'
+    );
+  }
 
   addBehavior('aggression', 3);
   if (player.evolutionPath === 'biohive') {
@@ -1128,6 +1153,7 @@ function animate() {
     const baseAttack = isPouncing ? 55 : isDashing ? 24 : 12;
     const attackDamage =
       baseAttack +
+      player.stats.contactPoison +
       (player.stats.attackBonus + playerState.signatureBonuses.attack) *
         (isPouncing ? 1.5 : 1);
 
