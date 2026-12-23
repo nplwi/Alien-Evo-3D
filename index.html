@@ -65,6 +65,10 @@
           <span class="evo-title-label">PLANET:</span>
           <span id="biome-badge" class="evo-title-badge">Planet Senja Okre</span>
         </div>
+        <div class="evo-title-row">
+          <span class="evo-title-label">SQUAD:</span>
+          <span id="squad-badge" class="evo-title-badge">0 PENGIKUT (PWR 0)</span>
+        </div>
       </div>
 
       <div id="skill-panel" class="hud-panel hud-skill" hidden>
@@ -248,6 +252,22 @@
 
         <p id="bestiary-summary" class="cocoon-stage2-note"></p>
         <div id="bestiary-grid" class="cocoon-grid"></div>
+      </div>
+    </section>
+
+    <!-- Contextual Interaction Modal ([G]) -->
+    <section id="context-modal" class="cocoon-modal" role="dialog" aria-modal="true" aria-labelledby="context-title" hidden>
+      <div class="cocoon-dialog">
+        <header class="cocoon-header">
+          <div>
+            <p id="context-kicker" class="cocoon-kicker">INTERAKSI KONTEKSTUAL</p>
+            <h2 id="context-title" class="cocoon-title">TARGET</h2>
+          </div>
+          <button id="btn-context-close" class="cocoon-close" type="button">TUTUP [G]</button>
+        </header>
+
+        <p id="context-desc" class="cocoon-stage2-note"></p>
+        <div id="context-grid" class="cocoon-grid"></div>
       </div>
     </section>
 

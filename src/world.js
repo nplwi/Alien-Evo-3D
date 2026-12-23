@@ -439,6 +439,9 @@ export function createWorld(scene) {
     triggerPlasmaBeam: ecosystem.triggerPlasmaBeam,
     summonBrood: ecosystem.summonBrood,
     isNearMerchantCamp: ecosystem.isNearMerchantCamp,
+    getNearestInteractable: ecosystem.getNearestInteractable,
+    recruitEnemy: ecosystem.recruitEnemy,
+    getSquadStats: ecosystem.getSquadStats,
     isNearWarpGate(pos) {
       if (!pos) return false;
       return Math.hypot(pos.x - WARP_GATE_POS.x, pos.z - WARP_GATE_POS.z) < 7.5;
@@ -1033,6 +1036,8 @@ function createEcosystem(scene, rng) {
   const tmpDir = new THREE.Vector3();
   const activeBeams = [];
   const broodDrones = [];
+  const squad = [];
+  let lastCombatTarget = null;
 
   // Spawn Merchant NPCs, Raider Guards, and 1 Alpha Mini-Boss into enemies list
   for (let i = 0; i < 2; i++) {
@@ -1368,6 +1373,90 @@ function createEcosystem(scene, rng) {
     }
   }
 
+  function getEnemyDisplayName(enemy) {
+    if (enemy.species) return enemy.species.name;
+    if (enemy.faction === 'merchant') return 'Pedagang Koloni';
+    if (enemy.faction === 'raider') return 'Raider Pemburu';
+    if (enemy.faction === 'boss') return 'Alpha Leviathan';
+    if (enemy.kind === 'chitin') return 'Kutu Kitin';
+    if (enemy.kind === 'predator') return 'Pelari Predator';
+    return 'Makhluk Liar';
+  }
+
+  function getNearestInteractable(pos) {
+    if (!pos) return null;
+    let best = null;
+    let bestDist = 7.0;
+
+    for (let i = 0; i < enemies.length; i++) {
+      const e = enemies[i];
+      if (!e.active || e.faction === 'boss') continue;
+      const d = Math.hypot(pos.x - e.group.position.x, pos.z - e.group.position.z);
+      if (d >= bestDist) continue;
+
+      const isWounded = e.hp < e.maxHp * 0.25;
+      const isNonFierce =
+        e.faction === 'merchant' ||
+        e.aiTrait === 'passive' ||
+        e.aiTrait === 'timid' ||
+        e.aiTrait === 'intelligent';
+
+      if (isWounded || isNonFierce) {
+        bestDist = d;
+        best = {
+          enemy: e,
+          name: getEnemyDisplayName(e),
+          isWounded,
+          isFierce: e.faction === 'raider' || e.aiTrait === 'aggressive' || e.kind === 'predator',
+          isMerchant: e.faction === 'merchant',
+          hp: e.hp,
+          maxHp: e.maxHp,
+        };
+      }
+    }
+    return best;
+  }
+
+  function recruitEnemy(enemy) {
+    if (!enemy || !enemy.active || squad.length >= 6) return false;
+
+    // Remove from enemies list or mark inactive and clone/move group to squad
+    const idx = enemies.indexOf(enemy);
+    if (idx !== -1) {
+      enemies.splice(idx, 1);
+    }
+
+    // Add subtle green-gold ally ring under follower
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(0.75, 1.0, 12),
+      new THREE.MeshBasicMaterial({
+        color: 0xa8c454,
+        side: THREE.DoubleSide,
+      })
+    );
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 0.08;
+    enemy.group.add(ring);
+
+    squad.push({
+      group: enemy.group,
+      name: getEnemyDisplayName(enemy),
+      power: Math.max(8, Math.round(enemy.damage || 10)),
+      speed: Math.max(7.5, enemy.chaseSpeed || 7.5),
+      attackCooldown: 0,
+      phase: rng() * Math.PI * 2,
+    });
+    return true;
+  }
+
+  function getSquadStats() {
+    let totalPower = 0;
+    for (let i = 0; i < squad.length; i++) {
+      totalPower += squad[i].power;
+    }
+    return { count: squad.length, totalPower };
+  }
+
   function isNearMerchantCamp(pos) {
     if (!pos) return false;
     return Math.hypot(pos.x - MERCHANT_CAMP_POS.x, pos.z - MERCHANT_CAMP_POS.z) < 8.5;
@@ -1377,6 +1466,9 @@ function createEcosystem(scene, rng) {
     triggerPlasmaBeam,
     summonBrood,
     isNearMerchantCamp,
+    getNearestInteractable,
+    recruitEnemy,
+    getSquadStats,
     setTierMultiplier,
     setBiomeCatalog,
     getSpeciesCatalog: () => speciesCatalog,
@@ -1434,6 +1526,64 @@ function createEcosystem(scene, rng) {
           onCollectDna({ type: 'predator', amount: 5, heal: 0 });
           if (reputationCallback) reputationCallback('loot_artifact');
         }
+      }
+
+      // Update Squad Followers (follow player & attack enemies player fights)
+      for (let i = 0; i < squad.length; i++) {
+        const ally = squad[i];
+        if (ally.attackCooldown > 0) ally.attackCooldown -= delta;
+
+        // Pick target: lastCombatTarget if active, else nearest hostile within 14 units of player
+        let target = lastCombatTarget && lastCombatTarget.active ? lastCombatTarget : null;
+        if (!target) {
+          let bestD = 14;
+          for (let e = 0; e < enemies.length; e++) {
+            const en = enemies[e];
+            if (!en.active || en.faction === 'merchant') continue;
+            const d = Math.hypot(
+              en.group.position.x - playerPos.x,
+              en.group.position.z - playerPos.z
+            );
+            if (d < bestD) {
+              bestD = d;
+              target = en;
+            }
+          }
+        }
+
+        const apos = ally.group.position;
+        if (target) {
+          const dx = target.group.position.x - apos.x;
+          const dz = target.group.position.z - apos.z;
+          const len = Math.max(0.01, Math.hypot(dx, dz));
+          apos.x += (dx / len) * ally.speed * delta;
+          apos.z += (dz / len) * ally.speed * delta;
+          apos.rotationY = Math.atan2(dx, dz);
+          ally.group.rotation.y = apos.rotationY;
+
+          if (len < target.hitRadius + 0.85 && ally.attackCooldown <= 0) {
+            ally.attackCooldown = 0.85;
+            tmpDir.set(dx / len, 0, dz / len);
+            damageEnemy(target, ally.power, tmpDir, 10, onCollectDna);
+          }
+        } else {
+          // Follow in formation behind player
+          const angle = Math.PI + (i - (squad.length - 1) * 0.5) * 0.55;
+          const tx = playerPos.x + Math.sin(angle) * 3.2;
+          const tz = playerPos.z + Math.cos(angle) * 3.2;
+          const dx = tx - apos.x;
+          const dz = tz - apos.z;
+          const d = Math.hypot(dx, dz);
+          if (d > 0.6) {
+            apos.x += (dx / d) * Math.min(ally.speed, d * 3) * delta;
+            apos.z += (dz / d) * Math.min(ally.speed, d * 3) * delta;
+            ally.group.rotation.y = Math.atan2(dx, dz);
+          }
+        }
+
+        apos.y =
+          getTerrainHeight(apos.x, apos.z) +
+          Math.abs(Math.sin(elapsed * 7 + ally.phase)) * 0.08;
       }
 
       // Update allied Bio-Hive Brood Drones
@@ -1669,6 +1819,7 @@ function createEcosystem(scene, rng) {
           if (tmpDir.lengthSq() < 0.0001) tmpDir.set(0, 0, 1);
           tmpDir.normalize();
 
+          lastCombatTarget = enemy;
           damageEnemy(enemy, attackDamage, tmpDir, 18, onCollectDna);
           if (onPlayerHitEnemy) {
             onPlayerHitEnemy(attackDamage);

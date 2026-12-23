@@ -10,6 +10,7 @@ import {
   createTradeUI,
   createWarpUI,
   createBestiaryUI,
+  createContextualUI,
 } from './ui.js';
 
 const SAVE_KEY = 'alien-evo-3d-save-v1';
@@ -63,6 +64,7 @@ const evoTitleBadgeEl = document.getElementById('evo-title-badge');
 const lifePathBadgeEl = document.getElementById('lifepath-badge');
 const behaviorBarsEl = document.getElementById('behavior-bars');
 const biomeBadgeEl = document.getElementById('biome-badge');
+const squadBadgeEl = document.getElementById('squad-badge');
 const interactPromptEl = document.getElementById('interact-prompt');
 const warpPromptEl = document.getElementById('warp-prompt');
 const skillPanelEl = document.getElementById('skill-panel');
@@ -225,6 +227,10 @@ function updateHud() {
     const conqueredTag = playerState.currentPlanetConquered ? ' [DIKUASAI]' : '';
     biomeBadgeEl.textContent = `${biome.name}${conqueredTag}`;
   }
+  if (squadBadgeEl) {
+    const sq = world.getSquadStats();
+    squadBadgeEl.textContent = `${sq.count} PENGIKUT (PWR ${sq.totalPower})`;
+  }
   if (skillPanelEl && skillNameEl) {
     skillPanelEl.hidden = !path;
     if (path) {
@@ -276,6 +282,63 @@ const bestiaryUI = createBestiaryUI({
   getCatalog: () => world.getSpeciesCatalog(),
   getDiscoveredMap: () => playerState.discoveredSpecies,
   getBiomeName: () => BIOMES[playerState.biomeIndex % BIOMES.length].name,
+});
+
+const contextUI = createContextualUI({
+  onPersuade: (target) => {
+    const totalMut = Object.values(player.mutationLevels).reduce((a, b) => a + b, 0);
+    const canPersuade =
+      behavior.vectors.diplomacy >= 6 ||
+      totalMut >= 4 ||
+      !target.isFierce;
+
+    if (canPersuade && world.recruitEnemy(target.enemy)) {
+      addBehavior('diplomacy', 10);
+      addBehavior('leadership', 8);
+      notifications.push(`REKRUT BERHASIL: ${target.name.toUpperCase()}!`, 'basic');
+    } else {
+      target.enemy.aiTrait = 'aggressive';
+      notifications.push(`${target.name.toUpperCase()} MENOLAK & MENYERANG!`, 'damage');
+    }
+    updateHud();
+    writeSave();
+  },
+  onIntimidate: (target) => {
+    const totalMut = Object.values(player.mutationLevels).reduce((a, b) => a + b, 0);
+    const playerPower = player.stats.attackBonus + totalMut * 4;
+    const canIntimidate = target.isWounded || playerPower >= target.maxHp * 0.45;
+
+    if (canIntimidate && world.recruitEnemy(target.enemy)) {
+      addBehavior('notoriety', 10);
+      addBehavior('leadership', 8);
+      notifications.push(`TUNDUK: ${target.name.toUpperCase()} MASUK SQUAD!`, 'chitin');
+    } else {
+      target.enemy.aiTrait = 'aggressive';
+      notifications.push(`INTIMIDASI GAGAL! ${target.name.toUpperCase()} MARAH!`, 'damage');
+    }
+    updateHud();
+    writeSave();
+  },
+  onTrade: () => {
+    tradeUI.open();
+  },
+  onAttack: (target) => {
+    addBehavior('aggression', 6);
+    if (!target.isFierce) {
+      addBehavior('notoriety', 12);
+    }
+    if (target.isMerchant) {
+      handleReputationEvent('attack_merchant');
+    } else {
+      target.enemy.aiTrait = 'aggressive';
+    }
+    const strike = 18 + player.stats.attackBonus + playerState.signatureBonuses.attack;
+    target.enemy.hp -= strike;
+    target.enemy.flashTimer = 0.16;
+    notifications.push(`SERANG ${target.name.toUpperCase()} (-${strike} HP)`, 'damage');
+    updateHud();
+    writeSave();
+  },
 });
 
 const warpUI = createWarpUI({
@@ -484,6 +547,7 @@ window.addEventListener('keydown', (event) => {
     tradeUI.close();
     warpUI.close();
     bestiaryUI.close();
+    contextUI.close();
     evolutionUI.toggle();
     return;
   }
@@ -494,26 +558,35 @@ window.addEventListener('keydown', (event) => {
     evolutionUI.close();
     tradeUI.close();
     warpUI.close();
+    contextUI.close();
     bestiaryUI.toggle();
     return;
   }
 
   if (event.code === 'KeyG' && !event.repeat) {
-    if (tradeUI.isOpen()) {
+    if (tradeUI.isOpen() || contextUI.isOpen()) {
       event.preventDefault();
       tradeUI.close();
+      contextUI.close();
       return;
     }
-    if (
-      !evolutionUI.isOpen() &&
-      !warpUI.isOpen() &&
-      playerState.reputation.merchantAttacks === 0 &&
-      world.isNearMerchantCamp(player.group.position)
-    ) {
-      event.preventDefault();
-      keys.clear();
-      tradeUI.open();
-      return;
+    if (!evolutionUI.isOpen() && !warpUI.isOpen() && !bestiaryUI.isOpen()) {
+      const target = world.getNearestInteractable(player.group.position);
+      if (target) {
+        event.preventDefault();
+        keys.clear();
+        contextUI.open(target);
+        return;
+      }
+      if (
+        playerState.reputation.merchantAttacks === 0 &&
+        world.isNearMerchantCamp(player.group.position)
+      ) {
+        event.preventDefault();
+        keys.clear();
+        tradeUI.open();
+        return;
+      }
     }
   }
 
@@ -543,17 +616,30 @@ window.addEventListener('keydown', (event) => {
 
   if (
     event.code === 'Escape' &&
-    (evolutionUI.isOpen() || tradeUI.isOpen() || warpUI.isOpen() || bestiaryUI.isOpen())
+    (evolutionUI.isOpen() ||
+      tradeUI.isOpen() ||
+      warpUI.isOpen() ||
+      bestiaryUI.isOpen() ||
+      contextUI.isOpen())
   ) {
     event.preventDefault();
     evolutionUI.close();
     tradeUI.close();
     warpUI.close();
     bestiaryUI.close();
+    contextUI.close();
     return;
   }
 
-  if (evolutionUI.isOpen() || tradeUI.isOpen() || warpUI.isOpen() || bestiaryUI.isOpen()) return;
+  if (
+    evolutionUI.isOpen() ||
+    tradeUI.isOpen() ||
+    warpUI.isOpen() ||
+    bestiaryUI.isOpen() ||
+    contextUI.isOpen()
+  ) {
+    return;
+  }
 
   if (event.code === 'Space') {
     event.preventDefault();
@@ -865,7 +951,8 @@ function animate() {
     !evolutionUI.isOpen() &&
     !tradeUI.isOpen() &&
     !warpUI.isOpen() &&
-    !bestiaryUI.isOpen()
+    !bestiaryUI.isOpen() &&
+    !contextUI.isOpen()
   ) {
     const { speedRatio, isDashing, isPouncing, hasInput } = updatePlayer(delta);
     player.update(elapsed, delta, {
@@ -903,15 +990,28 @@ function animate() {
         : null,
     });
 
-    const showTradePrompt =
+    const nearestTarget = world.getNearestInteractable(player.group.position);
+    const showMerchantCamp =
+      !nearestTarget &&
       playerState.reputation.merchantAttacks === 0 &&
       world.isNearMerchantCamp(player.group.position);
     const showWarpPrompt =
-      !showTradePrompt &&
+      !nearestTarget &&
+      !showMerchantCamp &&
       warpUnlocked &&
       world.isNearWarpGate(player.group.position);
 
-    if (interactPromptEl) interactPromptEl.hidden = !showTradePrompt;
+    if (interactPromptEl) {
+      if (nearestTarget) {
+        interactPromptEl.textContent = `[G] INTERAKSI: ${nearestTarget.name.toUpperCase()}${nearestTarget.isWounded ? ' (SEKARAT)' : ''}`;
+        interactPromptEl.hidden = false;
+      } else if (showMerchantCamp) {
+        interactPromptEl.textContent = '[G] BERDAGANG DENGAN KOLONI PEDAGANG';
+        interactPromptEl.hidden = false;
+      } else {
+        interactPromptEl.hidden = true;
+      }
+    }
     if (warpPromptEl) warpPromptEl.hidden = !showWarpPrompt;
 
     updateSkillHud();

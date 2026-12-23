@@ -609,3 +609,119 @@ export function createBestiaryUI({ getCatalog, getDiscoveredMap, getBiomeName })
     refresh,
   };
 }
+
+/**
+ * Manages the Contextual Interaction modal ([G]) for diplomacy, intimidation, trading, or combat.
+ */
+export function createContextualUI({
+  onPersuade,
+  onIntimidate,
+  onTrade,
+  onAttack,
+}) {
+  const modal = document.getElementById('context-modal');
+  const kickerEl = document.getElementById('context-kicker');
+  const titleEl = document.getElementById('context-title');
+  const descEl = document.getElementById('context-desc');
+  const grid = document.getElementById('context-grid');
+  const closeBtn = document.getElementById('btn-context-close');
+
+  let open = false;
+  let activeTarget = null;
+
+  function renderOptions() {
+    if (!grid || !activeTarget) return;
+    grid.innerHTML = '';
+
+    const { name, isWounded, isFierce, hp, maxHp } = activeTarget;
+    if (kickerEl) {
+      kickerEl.textContent = isWounded
+        ? 'TARGET SEKARAT // KONDISI LEMAH'
+        : isFierce
+          ? 'MAKHLUK TERITORIAL / CERDAS'
+          : 'MAKHLUK NETRAL / DAMAI';
+    }
+    if (titleEl) titleEl.textContent = name.toUpperCase();
+    if (descEl) {
+      descEl.textContent = `HP Target: ${Math.max(0, Math.round(hp))} / ${maxHp}. Pilih pendekatanmu terhadap makhluk ini:`;
+    }
+
+    const actions = [
+      {
+        slot: 'DIPLOMASI',
+        label: 'Bujuk / Rekrut',
+        desc: 'Ajak bergabung ke Squad. Peluang tinggi jika Diplomasi atau level mutasimu cukup. (+Diplomasi & +Kepemimpinan)',
+        btnText: 'BUJUK BERGABUNG',
+        available: true,
+        handler: () => onPersuade(activeTarget),
+      },
+      {
+        slot: 'DOMINASI',
+        label: 'Paksa / Intimidasi',
+        desc: isWounded
+          ? 'Target sekarat (<25% HP)! Intimidasi pasti berhasil memaksanya tunduk. (+Notoriety & +Kepemimpinan)'
+          : 'Gunakan ukuran dan kekuatanmu untuk memaksanya menjadi pengikut. (+Notoriety & +Kepemimpinan)',
+        btnText: 'PAKSA TUNDUK',
+        available: true,
+        handler: () => onIntimidate(activeTarget),
+      },
+      {
+        slot: 'DAGANG',
+        label: 'Berdagang',
+        desc: 'Tukar DNA menjadi Biomass Core atau Crystal Shard. (+Dagang)',
+        btnText: 'BUKA BARTER',
+        available: !isFierce,
+        handler: () => onTrade(activeTarget),
+      },
+      {
+        slot: 'TEMPUR',
+        label: 'Serang Langsung',
+        desc: 'Mulai pertarungan langsung. (+Agresi, dan +Notoriety jika target netral)',
+        btnText: 'SERANG TARGET',
+        available: true,
+        handler: () => onAttack(activeTarget),
+      },
+    ];
+
+    for (const act of actions) {
+      if (!act.available) continue;
+      const card = document.createElement('div');
+      card.className = 'evo-card';
+      card.innerHTML = `
+        <div class="evo-card-top">
+          <span class="evo-slot">${act.slot}</span>
+          <span class="evo-level">AKSI</span>
+        </div>
+        <h3 class="evo-name">${act.label}</h3>
+        <p class="evo-effect">${act.desc}</p>
+      `;
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'evo-btn';
+      btn.textContent = act.btnText;
+      btn.addEventListener('click', () => {
+        setOpen(false);
+        act.handler();
+      });
+
+      card.appendChild(btn);
+      grid.appendChild(card);
+    }
+  }
+
+  function setOpen(nextOpen, target = null) {
+    open = nextOpen;
+    activeTarget = target;
+    if (modal) modal.hidden = !open;
+    if (open) renderOptions();
+  }
+
+  if (closeBtn) closeBtn.addEventListener('click', () => setOpen(false));
+
+  return {
+    isOpen: () => open,
+    open: (target) => setOpen(true, target),
+    close: () => setOpen(false),
+  };
+}
