@@ -526,3 +526,86 @@ export function createWarpUI({ onConquerPlanet, onTravelNextBiome }) {
     close: () => setOpen(false),
   };
 }
+
+/**
+ * Manages the Bestiary / Species Catalog modal ([B]).
+ */
+export function createBestiaryUI({ getCatalog, getDiscoveredMap, getBiomeName }) {
+  const modal = document.getElementById('bestiary-modal');
+  const summaryEl = document.getElementById('bestiary-summary');
+  const grid = document.getElementById('bestiary-grid');
+  const openBtn = document.getElementById('btn-bestiary');
+  const closeBtn = document.getElementById('btn-bestiary-close');
+
+  let open = false;
+
+  function refresh() {
+    if (!grid) return;
+    const catalog = getCatalog();
+    const discovered = getDiscoveredMap();
+    grid.innerHTML = '';
+
+    let foundCount = 0;
+    for (const sp of catalog) {
+      if (discovered[sp.id]) foundCount++;
+    }
+
+    if (summaryEl) {
+      summaryEl.textContent = `PLANET: ${getBiomeName()} · DITEMUKAN & DISERAP: ${foundCount} / ${catalog.length} SPESIES`;
+    }
+
+    for (const sp of catalog) {
+      const count = discovered[sp.id] || 0;
+      const isFound = count > 0;
+
+      const card = document.createElement('div');
+      card.className = 'evo-card';
+      if (!isFound) card.classList.add('is-undiscovered');
+
+      if (isFound) {
+        card.innerHTML = `
+          <div class="evo-card-top">
+            <span class="evo-slot">#${String(sp.index).padStart(2, '0')} · ${sp.archetype.toUpperCase()}</span>
+            <span class="evo-level">DISERAP x${count}</span>
+          </div>
+          <h3 class="evo-name">${sp.name}</h3>
+          <p class="evo-effect">
+            Material: ${sp.materialType.toUpperCase()} · Sifat: ${sp.aiTrait.toUpperCase()} · Ekstra: ${sp.extraLimb.toUpperCase()}
+          </p>
+          <div class="evo-cost">
+            <span class="cost-chip dna-basic">${sp.signatureDna.name} (${sp.signatureDna.statBonusLabel})</span>
+          </div>
+        `;
+      } else {
+        card.innerHTML = `
+          <div class="evo-card-top">
+            <span class="evo-slot">#${String(sp.index).padStart(2, '0')} · ${sp.archetype.toUpperCase()}</span>
+            <span class="evo-level">BELUM DITEMUKAN</span>
+          </div>
+          <h3 class="evo-name">???</h3>
+          <p class="evo-effect">Kalahkan atau serap spesies ini di arena untuk membuka data genetik dan Signature DNA-nya.</p>
+        `;
+      }
+
+      grid.appendChild(card);
+    }
+  }
+
+  function setOpen(nextOpen) {
+    open = nextOpen;
+    if (modal) modal.hidden = !open;
+    if (openBtn) openBtn.setAttribute('aria-expanded', String(open));
+    if (open) refresh();
+  }
+
+  if (openBtn) openBtn.addEventListener('click', () => setOpen(!open));
+  if (closeBtn) closeBtn.addEventListener('click', () => setOpen(false));
+
+  return {
+    isOpen: () => open,
+    open: () => setOpen(true),
+    close: () => setOpen(false),
+    toggle: () => setOpen(!open),
+    refresh,
+  };
+}

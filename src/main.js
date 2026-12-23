@@ -8,6 +8,7 @@ import {
   createNotificationFeed,
   createTradeUI,
   createWarpUI,
+  createBestiaryUI,
 } from './ui.js';
 
 const SAVE_KEY = 'alien-evo-3d-save-v1';
@@ -90,6 +91,12 @@ const playerState = {
     merchantAttacks: 0,
     colonyTrades: 0,
   },
+  discoveredSpecies: {},
+  signatureBonuses: {
+    attack: 0,
+    maxHp: 0,
+    speed: 0,
+  },
 };
 
 function isWarpGateUnlocked() {
@@ -139,6 +146,8 @@ function writeSave() {
       mutations: { ...player.mutationLevels },
       evolutionPath: player.evolutionPath,
       reputation: { ...playerState.reputation },
+      discoveredSpecies: { ...playerState.discoveredSpecies },
+      signatureBonuses: { ...playerState.signatureBonuses },
       updatedAt: Date.now(),
     };
     localStorage.setItem(SAVE_KEY, JSON.stringify(payload));
@@ -240,6 +249,12 @@ const tradeUI = createTradeUI({
   },
 });
 
+const bestiaryUI = createBestiaryUI({
+  getCatalog: () => world.getSpeciesCatalog(),
+  getDiscoveredMap: () => playerState.discoveredSpecies,
+  getBiomeName: () => BIOMES[playerState.biomeIndex % BIOMES.length].name,
+});
+
 const warpUI = createWarpUI({
   onConquerPlanet: () => {
     if (playerState.currentPlanetConquered) return;
@@ -322,6 +337,8 @@ function startNewRun(mode) {
   playerState.reputation.raiderKills = 0;
   playerState.reputation.merchantAttacks = 0;
   playerState.reputation.colonyTrades = 0;
+  playerState.discoveredSpecies = {};
+  playerState.signatureBonuses = { attack: 0, maxHp: 0, speed: 0 };
 
   world.applyBiome(0);
   for (const key of Object.keys(player.mutationLevels)) {
@@ -339,6 +356,7 @@ function startNewRun(mode) {
   evolutionUI.close();
   tradeUI.close();
   warpUI.close();
+  bestiaryUI.close();
   menuUI.showGameplay();
   updateHud();
   writeSave();
@@ -363,6 +381,13 @@ function continueSavedRun() {
   playerState.reputation.raiderKills = Number(rep.raiderKills) || 0;
   playerState.reputation.merchantAttacks = Number(rep.merchantAttacks) || 0;
   playerState.reputation.colonyTrades = Number(rep.colonyTrades) || 0;
+  playerState.discoveredSpecies = { ...(saved.discoveredSpecies || {}) };
+  const sig = saved.signatureBonuses || {};
+  playerState.signatureBonuses = {
+    attack: Number(sig.attack) || 0,
+    maxHp: Number(sig.maxHp) || 0,
+    speed: Number(sig.speed) || 0,
+  };
 
   world.applyBiome(playerState.biomeIndex);
   for (const key of Object.keys(player.mutationLevels)) {
@@ -372,7 +397,7 @@ function continueSavedRun() {
   player.applyEvolutionPath(saved.evolutionPath || null);
   skillCooldownTimer = 0;
 
-  playerState.maxHp = BASE_MAX_HP + player.stats.maxHpBonus;
+  playerState.maxHp = BASE_MAX_HP + player.stats.maxHpBonus + playerState.signatureBonuses.maxHp;
   playerState.hp = playerState.maxHp;
   resetPlayerPositionAndVelocity();
   snapCameraToPlayer();
@@ -381,6 +406,7 @@ function continueSavedRun() {
   evolutionUI.close();
   tradeUI.close();
   warpUI.close();
+  bestiaryUI.close();
   menuUI.showGameplay();
   updateHud();
 }
@@ -430,7 +456,18 @@ window.addEventListener('keydown', (event) => {
     keys.clear();
     tradeUI.close();
     warpUI.close();
+    bestiaryUI.close();
     evolutionUI.toggle();
+    return;
+  }
+
+  if (event.code === 'KeyB' && !event.repeat) {
+    event.preventDefault();
+    keys.clear();
+    evolutionUI.close();
+    tradeUI.close();
+    warpUI.close();
+    bestiaryUI.toggle();
     return;
   }
 
@@ -477,15 +514,19 @@ window.addEventListener('keydown', (event) => {
     }
   }
 
-  if (event.code === 'Escape' && (evolutionUI.isOpen() || tradeUI.isOpen() || warpUI.isOpen())) {
+  if (
+    event.code === 'Escape' &&
+    (evolutionUI.isOpen() || tradeUI.isOpen() || warpUI.isOpen() || bestiaryUI.isOpen())
+  ) {
     event.preventDefault();
     evolutionUI.close();
     tradeUI.close();
     warpUI.close();
+    bestiaryUI.close();
     return;
   }
 
-  if (evolutionUI.isOpen() || tradeUI.isOpen() || warpUI.isOpen()) return;
+  if (evolutionUI.isOpen() || tradeUI.isOpen() || warpUI.isOpen() || bestiaryUI.isOpen()) return;
 
   if (event.code === 'Space') {
     event.preventDefault();
@@ -600,7 +641,8 @@ function updatePlayer(delta) {
   }
   skillQueued = false;
 
-  const moveSpeed = BASE_MOVE_SPEED + player.stats.moveSpeedBonus;
+  const moveSpeed =
+    BASE_MOVE_SPEED + player.stats.moveSpeedBonus + playerState.signatureBonuses.speed;
   const dashSpeed = BASE_DASH_SPEED + player.stats.dashSpeedBonus;
   const isPouncing = pounceTimer > 0;
   const isDashing = dashTimer > 0;
@@ -688,6 +730,28 @@ function handleCollectDna({ type, amount, heal }) {
   writeSave();
 }
 
+function handleDiscoverSpecies(species) {
+  const prevCount = playerState.discoveredSpecies[species.id] || 0;
+  playerState.discoveredSpecies[species.id] = prevCount + 1;
+
+  if (prevCount === 0) {
+    const sig = species.signatureDna;
+    if (sig.statKey === 'attack') playerState.signatureBonuses.attack += sig.statValue;
+    else if (sig.statKey === 'speed') playerState.signatureBonuses.speed += sig.statValue;
+    else if (sig.statKey === 'maxHp') {
+      playerState.signatureBonuses.maxHp += sig.statValue;
+      playerState.maxHp += sig.statValue;
+      playerState.hp = Math.min(playerState.maxHp, playerState.hp + sig.statValue);
+    }
+    notifications.push(
+      `SPESIES BARU: ${species.name.toUpperCase()} (${sig.statBonusLabel})`,
+      'chitin'
+    );
+    updateHud();
+  }
+  writeSave();
+}
+
 function handleReputationEvent(evt) {
   const prevLabel = getLifePathStatus().label;
   if (evt === 'attack_merchant') {
@@ -728,6 +792,7 @@ function handlePlayerHit(damage, pushDir) {
     evolutionUI.close();
     tradeUI.close();
     warpUI.close();
+    bestiaryUI.close();
     keys.clear();
     if (playerState.mode === 'hardcore') {
       clearSave();
@@ -761,7 +826,8 @@ function animate() {
     gamePhase === 'playing' &&
     !evolutionUI.isOpen() &&
     !tradeUI.isOpen() &&
-    !warpUI.isOpen()
+    !warpUI.isOpen() &&
+    !bestiaryUI.isOpen()
   ) {
     const { speedRatio, isDashing, isPouncing, hasInput } = updatePlayer(delta);
     player.update(elapsed, delta, {
@@ -772,7 +838,9 @@ function animate() {
 
     const baseAttack = isPouncing ? 55 : isDashing ? 24 : 12;
     const attackDamage =
-      baseAttack + player.stats.attackBonus * (isPouncing ? 1.5 : 1);
+      baseAttack +
+      (player.stats.attackBonus + playerState.signatureBonuses.attack) *
+        (isPouncing ? 1.5 : 1);
 
     const warpUnlocked = isWarpGateUnlocked();
 
@@ -786,6 +854,7 @@ function animate() {
       onCollectDna: handleCollectDna,
       onPlayerHit: handlePlayerHit,
       onReputationEvent: handleReputationEvent,
+      onDiscoverSpecies: handleDiscoverSpecies,
       onPlayerHitEnemy: isPouncing
         ? (dmg) => {
             const heal = Math.max(10, Math.round(dmg * 0.35));

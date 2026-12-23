@@ -757,3 +757,17 @@ canvas {
 .interact-prompt[hidden] {
   display: none;
 }
+
+.bestiary-toggle {
+  background-color: #221b15;
+  border-color: #d99b43;
+}
+
+.bestiary-toggle:hover {
+  background-color: #2f251d;
+}
+
+.evo-card.is-undiscovered {
+  opacity: 0.68;
+  border-style: dashed;
+}

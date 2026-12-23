@@ -95,6 +95,9 @@
       <button id="btn-cocoon" class="cocoon-toggle" type="button" aria-expanded="false">
         [E] KOKON / EVOLUSI
       </button>
+      <button id="btn-bestiary" class="cocoon-toggle bestiary-toggle" type="button" aria-expanded="false">
+        [B] KATALOG SPESIES
+      </button>
     </aside>
 
     <div id="hud-controls" class="hud-controls" aria-hidden="true" hidden>
@@ -103,6 +106,7 @@
       <span>SHIFT: DASH SERANG</span>
       <span>F: SKILL EVOLUSI</span>
       <span>E: KOKON</span>
+      <span>B: KATALOG</span>
       <span>G: DAGANG</span>
       <span>H: GERBANG WARP</span>
     </div>
@@ -223,6 +227,22 @@
             <button id="btn-next-biome" class="evo-btn" type="button">TERBANG KE BIOMA BARU</button>
           </div>
         </div>
+      </div>
+    </section>
+
+    <!-- Bestiary / Species Catalog Modal -->
+    <section id="bestiary-modal" class="cocoon-modal" role="dialog" aria-modal="true" aria-labelledby="bestiary-title" hidden>
+      <div class="cocoon-dialog">
+        <header class="cocoon-header">
+          <div>
+            <p class="cocoon-kicker">ENSAYKLOPEDIA BIOLOGIS PLANET</p>
+            <h2 id="bestiary-title" class="cocoon-title">KATALOG SPESIES</h2>
+          </div>
+          <button id="btn-bestiary-close" class="cocoon-close" type="button">TUTUP [B]</button>
+        </header>
+
+        <p id="bestiary-summary" class="cocoon-stage2-note"></p>
+        <div id="bestiary-grid" class="cocoon-grid"></div>
       </div>
     </section>
 

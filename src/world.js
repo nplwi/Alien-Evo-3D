@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { generatePlanetSpecies, buildSpeciesMesh } from './speciesGenerator.js';
 
 const PALETTE = {
   atmosphere: 0x3d2b22,
@@ -420,6 +421,7 @@ export function createWorld(scene) {
     }
     colors.needsUpdate = true;
 
+    ecosystem.setBiomeCatalog(biomeIndex, biome);
     ecosystem.setTierMultiplier(1 + biomeIndex * 0.45);
     return biome;
   }
@@ -442,6 +444,7 @@ export function createWorld(scene) {
       return Math.hypot(pos.x - WARP_GATE_POS.x, pos.z - WARP_GATE_POS.z) < 7.5;
     },
     applyBiome,
+    getSpeciesCatalog: ecosystem.getSpeciesCatalog,
   };
 }
 
@@ -696,7 +699,7 @@ function createPredatorMesh() {
  */
 function createEcosystem(scene, rng) {
   const spores = [];
-  for (let i = 0; i < 14; i++) {
+  for (let i = 0; i < 12; i++) {
     const mesh = createSporeMesh();
     const { x, z } = pickSpawnPoint(rng);
     mesh.position.set(x, getTerrainHeight(x, z), z);
@@ -713,7 +716,7 @@ function createEcosystem(scene, rng) {
   const enemyConfigs = [
     {
       kind: 'chitin',
-      count: 7,
+      count: 4,
       maxHp: 30,
       patrolSpeed: 2.0,
       chaseSpeed: 4.3,
@@ -727,7 +730,7 @@ function createEcosystem(scene, rng) {
     },
     {
       kind: 'predator',
-      count: 5,
+      count: 3,
       maxHp: 45,
       patrolSpeed: 4.1,
       chaseSpeed: 8.6,
@@ -1141,7 +1144,87 @@ function createEcosystem(scene, rng) {
   }
 
   let reputationCallback = null;
+  let discoverCallback = null;
   let tierMultiplier = 1;
+  let speciesCatalog = generatePlanetSpecies(1000, BIOMES[0], 28);
+
+  function pickProceduralSpawnNear(centerPos) {
+    const cx = centerPos ? centerPos.x : 0;
+    const cz = centerPos ? centerPos.z : 0;
+    const angle = rng() * Math.PI * 2;
+    const dist = 16 + rng() * 24;
+    let x = cx + Math.cos(angle) * dist;
+    let z = cz + Math.sin(angle) * dist;
+    const r = Math.hypot(x, z);
+    if (r > ARENA_SPAWN_RADIUS + 4) {
+      const s = (ARENA_SPAWN_RADIUS + 4) / r;
+      x *= s;
+      z *= s;
+    }
+    return { x, z };
+  }
+
+  function assignProceduralSpecies(enemy, species, nearPos) {
+    if (enemy.group) {
+      scene.remove(enemy.group);
+    }
+    const { group, flashMaterials } = buildSpeciesMesh(species);
+    const { x, z } = pickProceduralSpawnNear(nearPos);
+    group.position.set(x, getTerrainHeight(x, z), z);
+    scene.add(group);
+
+    enemy.species = species;
+    enemy.group = group;
+    enemy.flashMaterials = flashMaterials;
+    enemy.aiTrait = species.aiTrait;
+    enemy.baseMaxHp = species.maxHp;
+    enemy.baseDamage = species.damage;
+    enemy.maxHp = Math.round(species.maxHp * tierMultiplier);
+    enemy.hp = enemy.maxHp;
+    enemy.damage = Math.round(species.damage * tierMultiplier);
+    enemy.patrolSpeed = species.speed * 0.52;
+    enemy.chaseSpeed = species.speed;
+    enemy.detectRadius = species.aiTrait === 'territorial' ? 11 : 18;
+    enemy.hitRadius = 1.35 * species.sizeScale;
+    enemy.dnaType = species.signatureDna.dnaType;
+    enemy.dnaAmount = species.signatureDna.amount;
+    enemy.territoryPos = new THREE.Vector2(x, z);
+    enemy.waypoint.set(x + (rng() - 0.5) * 14, z + (rng() - 0.5) * 14);
+    enemy.knockbackVel.set(0, 0, 0);
+    enemy.flashTimer = 0;
+    enemy.hitInvulnTimer = 0;
+    enemy.attackCooldown = 0;
+    enemy.active = true;
+  }
+
+  // Spawn 14 dynamic procedural species slots
+  for (let i = 0; i < 14; i++) {
+    const species = speciesCatalog[Math.floor(rng() * speciesCatalog.length)];
+    const slot = {
+      kind: 'procedural',
+      faction: 'wild',
+      respawnDelay: 6,
+      group: null,
+      flashMaterials: [],
+      knockbackVel: new THREE.Vector3(),
+      waypoint: new THREE.Vector2(),
+      animPhase: rng() * Math.PI * 2,
+      respawnTimer: 0,
+    };
+    assignProceduralSpecies(slot, species, null);
+    enemies.push(slot);
+  }
+
+  function setBiomeCatalog(biomeIndex, biome) {
+    speciesCatalog = generatePlanetSpecies(1000 + biomeIndex * 7919, biome, 28);
+    for (let i = 0; i < enemies.length; i++) {
+      const e = enemies[i];
+      if (e.kind === 'procedural') {
+        const sp = speciesCatalog[Math.floor(rng() * speciesCatalog.length)];
+        assignProceduralSpecies(e, sp, null);
+      }
+    }
+  }
 
   function setTierMultiplier(mult) {
     tierMultiplier = mult;
@@ -1193,6 +1276,9 @@ function createEcosystem(scene, rng) {
             heal: 0,
           });
         }
+      }
+      if (enemy.kind === 'procedural' && discoverCallback && enemy.species) {
+        discoverCallback(enemy.species);
       }
       if (reputationCallback) {
         if (enemy.faction === 'raider') reputationCallback('kill_raider');
@@ -1292,6 +1378,8 @@ function createEcosystem(scene, rng) {
     summonBrood,
     isNearMerchantCamp,
     setTierMultiplier,
+    setBiomeCatalog,
+    getSpeciesCatalog: () => speciesCatalog,
     update(elapsed, delta, playerContext) {
       // Update active plasma beam visuals
       for (let i = activeBeams.length - 1; i >= 0; i--) {
@@ -1318,8 +1406,10 @@ function createEcosystem(scene, rng) {
         onPlayerHit,
         onPlayerHitEnemy,
         onReputationEvent,
+        onDiscoverSpecies,
       } = playerContext;
       reputationCallback = onReputationEvent || null;
+      discoverCallback = onDiscoverSpecies || null;
 
       // 0. Update Raider Artifact / Rare DNA Chest
       if (!artifactChest.active) {
@@ -1436,6 +1526,11 @@ function createEcosystem(scene, rng) {
         if (!enemy.active) {
           enemy.respawnTimer -= delta;
           if (enemy.respawnTimer <= 0) {
+            if (enemy.kind === 'procedural') {
+              const nextSp = speciesCatalog[Math.floor(rng() * speciesCatalog.length)];
+              assignProceduralSpecies(enemy, nextSp, playerPos);
+              continue;
+            }
             if (enemy.homePos) {
               enemy.group.position.set(
                 enemy.homePos.x,
@@ -1481,13 +1576,46 @@ function createEcosystem(scene, rng) {
         const dz = playerPos.z - pos.z;
         const distToPlayer = Math.hypot(dx, dz);
 
-        // AI steering: peaceful merchants stay near camp unless player is Outlaw
+        // Dynamic despawn/respawn when procedural species is far from player
+        if (enemy.kind === 'procedural' && distToPlayer > 54) {
+          const nextSp = speciesCatalog[Math.floor(rng() * speciesCatalog.length)];
+          assignProceduralSpecies(enemy, nextSp, playerPos);
+          continue;
+        }
+
+        // AI steering: supports 5 procedural traits + merchant/raider/boss
         let moveX = 0;
         let moveZ = 0;
         let moveSpeed = enemy.patrolSpeed;
-        const isHostile = enemy.faction !== 'merchant' || Boolean(isOutlaw);
+        const trait = enemy.aiTrait || 'aggressive';
+        const isHostile =
+          enemy.faction === 'merchant'
+            ? Boolean(isOutlaw)
+            : trait !== 'passive' && trait !== 'timid';
 
-        if (isHostile && distToPlayer < enemy.detectRadius && distToPlayer > 0.01) {
+        if (trait === 'timid' && distToPlayer < 14 && distToPlayer > 0.01) {
+          // Flee away from player
+          moveX = -dx / distToPlayer;
+          moveZ = -dz / distToPlayer;
+          moveSpeed = enemy.chaseSpeed * 1.1;
+        } else if (
+          trait === 'intelligent' &&
+          distToPlayer < enemy.detectRadius &&
+          distToPlayer > 0.01
+        ) {
+          if (enemy.hp < enemy.maxHp * 0.3) {
+            moveX = -dx / distToPlayer;
+            moveZ = -dz / distToPlayer;
+            moveSpeed = enemy.chaseSpeed;
+          } else {
+            // Slight flank/strafe approach
+            const nx = dx / distToPlayer;
+            const nz = dz / distToPlayer;
+            moveX = nx * 0.8 + -nz * 0.45;
+            moveZ = nz * 0.8 + nx * 0.45;
+            moveSpeed = enemy.chaseSpeed;
+          }
+        } else if (isHostile && distToPlayer < enemy.detectRadius && distToPlayer > 0.01) {
           moveX = dx / distToPlayer;
           moveZ = dz / distToPlayer;
           moveSpeed = enemy.chaseSpeed;
