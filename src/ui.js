@@ -486,13 +486,13 @@ export function createTradeUI({ playerState, onHudUpdate, onTradeComplete, onSav
 }
 
 /**
- * Manages the Warp Gate / Ark Organik modal ([H]) for conquering or traveling to a new biome.
+ * Manages the Warp Gate / Ark Organik modal ([H]) for interstellar travel.
  */
-export function createWarpUI({ onConquerPlanet, onTravelNextBiome }) {
+export function createWarpUI({ onTravelNextBiome, onOpenGalaxyMap }) {
   const modal = document.getElementById('warp-modal');
   const noteEl = document.getElementById('warp-status-note');
-  const conquerBtn = document.getElementById('btn-conquer-planet');
   const nextBiomeBtn = document.getElementById('btn-next-biome');
+  const openGalaxyBtn = document.getElementById('btn-open-galaxy-from-warp');
   const closeBtn = document.getElementById('btn-warp-close');
 
   let open = false;
@@ -500,25 +500,23 @@ export function createWarpUI({ onConquerPlanet, onTravelNextBiome }) {
   function setOpen(nextOpen, context = {}) {
     open = nextOpen;
     if (modal) modal.hidden = !open;
-    if (open && noteEl && conquerBtn) {
-      const { biomeName, conqueredCount, isCurrentConquered } = context;
-      noteEl.textContent = `PLANET SAAT INI: ${biomeName || 'Planet Senja Okre'} · WILAYAH TAKLUKAN: ${conqueredCount || 0}`;
-      conquerBtn.disabled = Boolean(isCurrentConquered);
-      conquerBtn.textContent = isCurrentConquered ? 'SUDAH DITAKLUKKAN' : 'TAKLUKKAN PLANET';
+    if (open && noteEl) {
+      const { biomeName, conqueredCount } = context;
+      noteEl.textContent = `PLANET SAAT INI: ${biomeName || 'Veridia Purba'} · PLANET DIKUASAI / SEKUTU: ${conqueredCount || 0}`;
     }
   }
 
   if (closeBtn) closeBtn.addEventListener('click', () => setOpen(false));
-  if (conquerBtn) {
-    conquerBtn.addEventListener('click', () => {
-      if (onConquerPlanet) onConquerPlanet();
-      setOpen(false);
-    });
-  }
   if (nextBiomeBtn) {
     nextBiomeBtn.addEventListener('click', () => {
       if (onTravelNextBiome) onTravelNextBiome();
       setOpen(false);
+    });
+  }
+  if (openGalaxyBtn) {
+    openGalaxyBtn.addEventListener('click', () => {
+      setOpen(false);
+      if (onOpenGalaxyMap) onOpenGalaxyMap();
     });
   }
 
@@ -839,5 +837,127 @@ export function createGalaxyUI({
     close: () => setOpen(false),
     toggle: () => setOpen(!open),
     refresh,
+  };
+}
+
+/**
+ * Manages the Planet Leader Encounter modal ([G]) with 3 approaches: Fight, Intimidate, Negotiate.
+ */
+export function createLeaderUI({
+  onFightLeader,
+  onIntimidateLeader,
+  onNegotiateLeader,
+}) {
+  const modal = document.getElementById('leader-modal');
+  const kickerEl = document.getElementById('leader-kicker');
+  const titleEl = document.getElementById('leader-title');
+  const statsEl = document.getElementById('leader-stats-note');
+  const grid = document.getElementById('leader-grid');
+  const closeBtn = document.getElementById('btn-leader-close');
+
+  let open = false;
+  let activeInfo = null;
+
+  function render() {
+    if (!grid || !activeInfo) return;
+    grid.innerHTML = '';
+
+    const { leader, planet, playerPower, playerState, vectors } = activeInfo;
+    if (kickerEl) {
+      kickerEl.textContent =
+        planet.civilization === 'wild'
+          ? 'PENGUASA LIAR PLANET'
+          : `PEMIMPIN PERADABAN (${planet.civilization.toUpperCase()})`;
+    }
+    if (titleEl) titleEl.textContent = leader.leaderName.toUpperCase();
+    if (statsEl) {
+      statsEl.textContent = `HP: ${Math.max(0, Math.round(leader.hp))}/${leader.maxHp} · Militer: ${leader.military} · Kebanggaan: ${leader.pride} · Kecerdasan: ${leader.intelligence} | Kekuatanmu+Squad: ${playerPower}`;
+    }
+
+    const isWounded = leader.hp < leader.maxHp * 0.25;
+    const canIntimidate =
+      isWounded || playerPower >= leader.military || (vectors.notoriety || 0) >= 25;
+
+    const options = [
+      {
+        slot: 'KEKUATAN',
+        name: isWounded ? 'Paksa Menyerah (Sekarat)' : 'Kalahkan dalam Pertarungan',
+        desc: isWounded
+          ? 'Pemimpin sekarat (<25% HP)! Paksa langsung menyerah menjadi wilayah Dikuasai (Paksa).'
+          : 'Lawan pemimpin & pengawalnya. Mengalahkan pemimpin akan menjadikan planet Dikuasai (Paksa).',
+        btnText: isWounded ? 'PAKSA MENYERAH' : 'MULAI PERTARUNGAN',
+        disabled: false,
+        handler: () => onFightLeader(leader, isWounded),
+      },
+      {
+        slot: 'INTIMIDASI',
+        name: 'Ancam / Intimidasi',
+        desc: canIntimidate
+          ? 'Kekuatanmu + Squad (atau Notoriety) melampaui militer planet! Pemimpin akan menyerah tanpa perang -> Dikuasai (Intimidasi).'
+          : `Butuh Kekuatan+Squad >= ${leader.military} (saat ini ${playerPower}) atau Notoriety >= 25. Jika gagal, mereka akan menyerang!`,
+        btnText: canIntimidate ? 'ANCAM SEKARANG (PASTI BERHASIL)' : 'COBA ANCAM (BERISIKO)',
+        disabled: false,
+        handler: () => onIntimidateLeader(leader, canIntimidate),
+      },
+    ];
+
+    if (planet.civilization !== 'wild') {
+      const hasTribute =
+        playerState.biomassCores >= 1 || playerState.dna.predator >= 4;
+      const highRep = (vectors.diplomacy || 0) >= 18 || (vectors.commerce || 0) >= 18;
+      const canNegotiate = hasTribute || highRep;
+
+      options.push({
+        slot: 'DIPLOMASI',
+        name: 'Negosiasi / Aliansi',
+        desc: highRep
+          ? 'Skor Diplomasi/Dagang tinggi! Buat perjanjian damai tanpa upeti -> Sekutu (Diplomasi).'
+          : 'Berikan upeti (1 Biomass Core atau 4 DNA Predator) untuk menjadikan planet Sekutu (Diplomasi).',
+        btnText: canNegotiate ? 'AJUKAN ALIANSI' : 'BUTUH UPETI / DIPLOMASI 18',
+        disabled: !canNegotiate,
+        handler: () => onNegotiateLeader(leader, highRep),
+      });
+    }
+
+    for (const opt of options) {
+      const card = document.createElement('div');
+      card.className = 'evo-card';
+      card.innerHTML = `
+        <div class="evo-card-top">
+          <span class="evo-slot">${opt.slot}</span>
+          <span class="evo-level">PENAKLUKAN</span>
+        </div>
+        <h3 class="evo-name">${opt.name}</h3>
+        <p class="evo-effect">${opt.desc}</p>
+      `;
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'evo-btn';
+      btn.textContent = opt.btnText;
+      btn.disabled = opt.disabled;
+      btn.addEventListener('click', () => {
+        setOpen(false);
+        opt.handler();
+      });
+
+      card.appendChild(btn);
+      grid.appendChild(card);
+    }
+  }
+
+  function setOpen(nextOpen, info = null) {
+    open = nextOpen;
+    activeInfo = info;
+    if (modal) modal.hidden = !open;
+    if (open) render();
+  }
+
+  if (closeBtn) closeBtn.addEventListener('click', () => setOpen(false));
+
+  return {
+    isOpen: () => open,
+    open: (info) => setOpen(true, info),
+    close: () => setOpen(false),
   };
 }

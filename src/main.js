@@ -13,6 +13,7 @@ import {
   createBestiaryUI,
   createContextualUI,
   createGalaxyUI,
+  createLeaderUI,
 } from './ui.js';
 
 const SAVE_KEY = 'alien-evo-3d-save-v1';
@@ -284,9 +285,10 @@ const tradeUI = createTradeUI({
 
 function travelToPlanet(nextIndex) {
   playerState.biomeIndex = nextIndex % GALAXY_PLANETS.length;
-  const planet = world.applyPlanet(playerState.biomeIndex);
+  const planet = GALAXY_PLANETS[playerState.biomeIndex];
   const st = playerState.planetStatuses[planet.id] || planet.defaultStatus;
-  playerState.currentPlanetConquered = st === 'Dikuasai';
+  world.applyPlanet(playerState.biomeIndex, st);
+  playerState.currentPlanetConquered = st.startsWith('Dikuasai') || st.startsWith('Sekutu');
   resetPlayerPositionAndVelocity();
   snapCameraToPlayer();
   addBehavior('exploration', 16);
@@ -375,20 +377,74 @@ const contextUI = createContextualUI({
 });
 
 const warpUI = createWarpUI({
-  onConquerPlanet: () => {
-    const planet = GALAXY_PLANETS[playerState.biomeIndex % GALAXY_PLANETS.length];
-    if (playerState.planetStatuses[planet.id] === 'Dikuasai') return;
-    playerState.planetStatuses[planet.id] = 'Dikuasai';
-    playerState.currentPlanetConquered = true;
-    playerState.conqueredPlanets += 1;
-    world.summonBrood(player.group.position, 3, 25);
-    addBehavior('leadership', 14);
-    notifications.push('PLANET DITAKLUKKAN! +3 PENJAGA', 'basic');
-    updateHud();
-    writeSave();
-  },
   onTravelNextBiome: () => {
     travelToPlanet((playerState.biomeIndex + 1) % GALAXY_PLANETS.length);
+  },
+  onOpenGalaxyMap: () => {
+    galaxyUI.open();
+  },
+});
+
+function setCurrentPlanetStatus(statusText) {
+  const planet = GALAXY_PLANETS[playerState.biomeIndex % GALAXY_PLANETS.length];
+  playerState.planetStatuses[planet.id] = statusText;
+  playerState.currentPlanetConquered = true;
+  playerState.conqueredPlanets = Object.values(playerState.planetStatuses).filter(
+    (s) => s.startsWith('Dikuasai') || s.startsWith('Sekutu')
+  ).length;
+}
+
+const leaderUI = createLeaderUI({
+  onFightLeader: (leader, isWounded) => {
+    if (isWounded) {
+      leader.hp = 0;
+      leader.active = false;
+      leader.group.visible = false;
+      world.pacifyLeader();
+      setCurrentPlanetStatus('Dikuasai (Paksa)');
+      addBehavior('aggression', 10);
+      addBehavior('leadership', 10);
+      notifications.push('PLANET DIKUASAI (PAKSA)!', 'chitin');
+      updateHud();
+      writeSave();
+    } else {
+      world.provokeLeader();
+      addBehavior('aggression', 6);
+      notifications.push(`${leader.leaderName.toUpperCase()} MENYERANG!`, 'damage');
+      updateHud();
+    }
+  },
+  onIntimidateLeader: (leader, canIntimidate) => {
+    if (canIntimidate) {
+      world.pacifyLeader();
+      setCurrentPlanetStatus('Dikuasai (Intimidasi)');
+      addBehavior('notoriety', 15);
+      addBehavior('leadership', 15);
+      notifications.push('PEMIMPIN TUNDUK! DIKUASAI (INTIMIDASI)', 'chitin');
+      updateHud();
+      writeSave();
+    } else {
+      world.provokeLeader();
+      notifications.push('INTIMIDASI GAGAL! PERTARUNGAN DIMULAI!', 'damage');
+    }
+  },
+  onNegotiateLeader: (leader, highRep) => {
+    if (!highRep) {
+      if (playerState.biomassCores >= 1) {
+        playerState.biomassCores -= 1;
+      } else if (playerState.dna.predator >= 4) {
+        playerState.dna.predator -= 4;
+      } else {
+        return;
+      }
+    }
+    world.pacifyLeader();
+    setCurrentPlanetStatus('Sekutu (Diplomasi)');
+    addBehavior('diplomacy', 15);
+    addBehavior('commerce', 10);
+    notifications.push('ALIANSI TERBENTUK! SEKUTU (DIPLOMASI)', 'basic');
+    updateHud();
+    writeSave();
   },
 });
 
@@ -457,7 +513,7 @@ function startNewRun(mode) {
   playerState.signatureBonuses = { attack: 0, maxHp: 0, speed: 0 };
   behavior.setVectors({});
 
-  world.applyPlanet(0);
+  world.applyPlanet(0, null);
   for (const key of Object.keys(player.mutationLevels)) {
     player.applyMutation(key, 0);
   }
@@ -509,7 +565,9 @@ function continueSavedRun() {
   };
   behavior.setVectors(saved.behaviorVectors || {});
 
-  world.applyPlanet(playerState.biomeIndex);
+  const startPlanet = GALAXY_PLANETS[playerState.biomeIndex % GALAXY_PLANETS.length];
+  const startStatus = playerState.planetStatuses[startPlanet.id] || startPlanet.defaultStatus;
+  world.applyPlanet(playerState.biomeIndex, startStatus);
   for (const key of Object.keys(player.mutationLevels)) {
     const lv = Number(saved.mutations[key]) || 0;
     player.applyMutation(key, lv);
@@ -580,6 +638,7 @@ window.addEventListener('keydown', (event) => {
     bestiaryUI.close();
     contextUI.close();
     galaxyUI.close();
+    leaderUI.close();
     evolutionUI.toggle();
     return;
   }
@@ -592,6 +651,7 @@ window.addEventListener('keydown', (event) => {
     warpUI.close();
     contextUI.close();
     galaxyUI.close();
+    leaderUI.close();
     bestiaryUI.toggle();
     return;
   }
@@ -604,18 +664,37 @@ window.addEventListener('keydown', (event) => {
     warpUI.close();
     bestiaryUI.close();
     contextUI.close();
+    leaderUI.close();
     galaxyUI.toggle();
     return;
   }
 
   if (event.code === 'KeyG' && !event.repeat) {
-    if (tradeUI.isOpen() || contextUI.isOpen()) {
+    if (tradeUI.isOpen() || contextUI.isOpen() || leaderUI.isOpen()) {
       event.preventDefault();
       tradeUI.close();
       contextUI.close();
+      leaderUI.close();
       return;
     }
-    if (!evolutionUI.isOpen() && !warpUI.isOpen() && !bestiaryUI.isOpen()) {
+    if (!evolutionUI.isOpen() && !warpUI.isOpen() && !bestiaryUI.isOpen() && !galaxyUI.isOpen()) {
+      const nearbyLeader = world.getNearbyLeader(player.group.position);
+      if (nearbyLeader) {
+        event.preventDefault();
+        keys.clear();
+        const totalMut = Object.values(player.mutationLevels).reduce((a, b) => a + b, 0);
+        const sq = world.getSquadStats();
+        const playerPower = sq.totalPower + 20 + player.stats.attackBonus + totalMut * 4;
+        leaderUI.open({
+          leader: nearbyLeader,
+          planet: GALAXY_PLANETS[playerState.biomeIndex % GALAXY_PLANETS.length],
+          playerPower,
+          playerState,
+          vectors: behavior.vectors,
+        });
+        return;
+      }
+
       const target = world.getNearestInteractable(player.group.position);
       if (target) {
         event.preventDefault();
@@ -666,7 +745,8 @@ window.addEventListener('keydown', (event) => {
       warpUI.isOpen() ||
       bestiaryUI.isOpen() ||
       contextUI.isOpen() ||
-      galaxyUI.isOpen())
+      galaxyUI.isOpen() ||
+      leaderUI.isOpen())
   ) {
     event.preventDefault();
     evolutionUI.close();
@@ -675,6 +755,7 @@ window.addEventListener('keydown', (event) => {
     bestiaryUI.close();
     contextUI.close();
     galaxyUI.close();
+    leaderUI.close();
     return;
   }
 
@@ -684,7 +765,8 @@ window.addEventListener('keydown', (event) => {
     warpUI.isOpen() ||
     bestiaryUI.isOpen() ||
     contextUI.isOpen() ||
-    galaxyUI.isOpen()
+    galaxyUI.isOpen() ||
+    leaderUI.isOpen()
   ) {
     return;
   }
@@ -943,6 +1025,11 @@ function handleReputationEvent(evt) {
   } else if (evt === 'loot_artifact') {
     addBehavior('exploration', 5);
     notifications.push('ARTIFACT DNA LANGKA!', 'chitin');
+  } else if (evt === 'conquer_leader_force') {
+    setCurrentPlanetStatus('Dikuasai (Paksa)');
+    addBehavior('aggression', 12);
+    addBehavior('leadership', 12);
+    notifications.push('PEMIMPIN DIKALAHKAN! DIKUASAI (PAKSA)', 'chitin');
   }
 
   updateHud();
@@ -980,6 +1067,8 @@ function handlePlayerHit(damage, pushDir) {
   }
 }
 
+let tributeTimer = 12;
+
 function animate() {
   requestAnimationFrame(animate);
 
@@ -1004,8 +1093,31 @@ function animate() {
     !warpUI.isOpen() &&
     !bestiaryUI.isOpen() &&
     !contextUI.isOpen() &&
-    !galaxyUI.isOpen()
+    !galaxyUI.isOpen() &&
+    !leaderUI.isOpen()
   ) {
+    // Passive tribute from Dikuasai / Sekutu planets every 12 seconds
+    tributeTimer -= delta;
+    if (tributeTimer <= 0) {
+      tributeTimer = 12;
+      const ownedCount = Object.values(playerState.planetStatuses).filter(
+        (s) => s.startsWith('Dikuasai') || s.startsWith('Sekutu')
+      ).length;
+      if (ownedCount > 0) {
+        playerState.dna.basic += ownedCount;
+        const bonusTier = Math.floor(ownedCount / 2);
+        if (bonusTier > 0) {
+          playerState.dna.chitin += bonusTier;
+          playerState.dna.predator += bonusTier;
+        }
+        notifications.push(
+          `UPETI PASIF (${ownedCount} PLANET): +${ownedCount} DASAR${bonusTier > 0 ? ` +${bonusTier} KITIN/PRED` : ''}`,
+          'basic'
+        );
+        updateHud();
+        writeSave();
+      }
+    }
     const { speedRatio, isDashing, isPouncing, hasInput } = updatePlayer(delta);
     player.update(elapsed, delta, {
       speedRatio,
@@ -1042,19 +1154,25 @@ function animate() {
         : null,
     });
 
-    const nearestTarget = world.getNearestInteractable(player.group.position);
+    const nearbyLeader = world.getNearbyLeader(player.group.position);
+    const nearestTarget = nearbyLeader ? null : world.getNearestInteractable(player.group.position);
     const showMerchantCamp =
+      !nearbyLeader &&
       !nearestTarget &&
       playerState.reputation.merchantAttacks === 0 &&
       world.isNearMerchantCamp(player.group.position);
     const showWarpPrompt =
+      !nearbyLeader &&
       !nearestTarget &&
       !showMerchantCamp &&
       warpUnlocked &&
       world.isNearWarpGate(player.group.position);
 
     if (interactPromptEl) {
-      if (nearestTarget) {
+      if (nearbyLeader) {
+        interactPromptEl.textContent = `[G] HADAPI PEMIMPIN: ${nearbyLeader.leaderName.toUpperCase()}`;
+        interactPromptEl.hidden = false;
+      } else if (nearestTarget) {
         interactPromptEl.textContent = `[G] INTERAKSI: ${nearestTarget.name.toUpperCase()}${nearestTarget.isWounded ? ' (SEKARAT)' : ''}`;
         interactPromptEl.hidden = false;
       } else if (showMerchantCamp) {

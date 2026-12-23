@@ -218,26 +218,26 @@
         <div class="cocoon-grid">
           <div class="evo-card">
             <div class="evo-card-top">
-              <span class="evo-slot">DOMINION</span>
-              <span class="evo-level">PERTAHANAN</span>
+              <span class="evo-slot">EKSPEDISI ANTARBINTANG</span>
+              <span class="evo-level">BIOMA BARU</span>
             </div>
-            <h3 class="evo-name">Taklukkan Planet Ini</h3>
+            <h3 class="evo-name">Terbang ke Planet Berikutnya</h3>
             <p class="evo-effect">
-              Klaim planet ini sebagai wilayah kekuasaanmu dan panggil pengikut penjaga.
+              Masuki planet berikutnya dengan bioma &amp; spesies unik. Wujud evolusi, squad, &amp; gelar tetap terbawa.
             </p>
-            <button id="btn-conquer-planet" class="evo-btn" type="button">TAKLUKKAN PLANET</button>
+            <button id="btn-next-biome" class="evo-btn" type="button">TERBANG KE PLANET BERIKUTNYA</button>
           </div>
 
           <div class="evo-card">
             <div class="evo-card-top">
-              <span class="evo-slot">EKSPEDISI ANTARBINTANG</span>
-              <span class="evo-level">BIOMA BARU</span>
+              <span class="evo-slot">NAVIGASI SEKTOR</span>
+              <span class="evo-level">14 PLANET</span>
             </div>
-            <h3 class="evo-name">Terbang ke Planet Baru</h3>
+            <h3 class="evo-name">Buka Peta Galaksi</h3>
             <p class="evo-effect">
-              Masuki bioma baru dengan musuh lebih kuat &amp; DNA lebih besar. Wujud evolusi &amp; gelar tetap terbawa.
+              Pilih planet tujuan secara bebas berdasarkan tingkat bahaya, gravitasi, dan peradabannya.
             </p>
-            <button id="btn-next-biome" class="evo-btn" type="button">TERBANG KE BIOMA BARU</button>
+            <button id="btn-open-galaxy-from-warp" class="evo-btn" type="button">BUKA PETA GALAKSI [M]</button>
           </div>
         </div>
       </div>
@@ -288,6 +288,22 @@
 
         <p id="galaxy-summary" class="cocoon-stage2-note"></p>
         <div id="galaxy-grid" class="cocoon-grid"></div>
+      </div>
+    </section>
+
+    <!-- Planet Leader Encounter Modal ([G]) -->
+    <section id="leader-modal" class="cocoon-modal" role="dialog" aria-modal="true" aria-labelledby="leader-title" hidden>
+      <div class="cocoon-dialog">
+        <header class="cocoon-header">
+          <div>
+            <p id="leader-kicker" class="cocoon-kicker">PEMIMPIN PLANET</p>
+            <h2 id="leader-title" class="cocoon-title">OVERLORD</h2>
+          </div>
+          <button id="btn-leader-close" class="cocoon-close" type="button">TUTUP [G]</button>
+        </header>
+
+        <p id="leader-stats-note" class="cocoon-stage2-note"></p>
+        <div id="leader-grid" class="cocoon-grid"></div>
       </div>
     </section>
 

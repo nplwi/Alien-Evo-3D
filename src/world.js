@@ -38,6 +38,7 @@ const ARENA_SPAWN_RADIUS = 58;
 const MERCHANT_CAMP_POS = new THREE.Vector3(-44, 0, -26);
 const RAIDER_CAMP_POS = new THREE.Vector3(46, 0, 24);
 const WARP_GATE_POS = new THREE.Vector3(0, 0, -50);
+const LEADER_SANCTUM_POS = new THREE.Vector3(0, 0, 46);
 
 /**
  * Deterministic seeded PRNG (Mulberry32) for reproducible world generation.
@@ -342,7 +343,7 @@ export function createWorld(scene) {
   // Warp Gate / Ark Organik at northern edge
   const warpGate = buildWarpGate(scene);
 
-  function applyPlanet(planetIndex) {
+  function applyPlanet(planetIndex, planetStatus = null) {
     const planet = GALAXY_PLANETS[planetIndex % GALAXY_PLANETS.length];
     const pal = planet.palette;
     scene.background.setHex(pal.atmosphere);
@@ -372,7 +373,7 @@ export function createWorld(scene) {
     }
     colors.needsUpdate = true;
 
-    ecosystem.setPlanet(planet);
+    ecosystem.setPlanet(planet, planetStatus);
     return planet;
   }
 
@@ -393,6 +394,9 @@ export function createWorld(scene) {
     summonBrood: ecosystem.summonBrood,
     isNearMerchantCamp: ecosystem.isNearMerchantCamp,
     getNearestInteractable: ecosystem.getNearestInteractable,
+    getNearbyLeader: ecosystem.getNearbyLeader,
+    provokeLeader: ecosystem.provokeLeader,
+    pacifyLeader: ecosystem.pacifyLeader,
     recruitEnemy: ecosystem.recruitEnemy,
     getSquadStats: ecosystem.getSquadStats,
     isNearWarpGate(pos) {
@@ -1212,7 +1216,110 @@ function createEcosystem(scene, rng) {
     enemies.push(slot);
   }
 
-  function setPlanet(planet) {
+  // Leader Sanctum Platform at southern citadel
+  {
+    const sanctum = new THREE.Group();
+    sanctum.position.set(
+      LEADER_SANCTUM_POS.x,
+      getTerrainHeight(LEADER_SANCTUM_POS.x, LEADER_SANCTUM_POS.z),
+      LEADER_SANCTUM_POS.z
+    );
+    const platMat = new THREE.MeshStandardMaterial({
+      color: PALETTE.rockDark,
+      roughness: 0.85,
+      flatShading: true,
+    });
+    const dais = new THREE.Mesh(new THREE.CylinderGeometry(5.5, 6.4, 0.5, 8), platMat);
+    dais.position.y = 0.2;
+    dais.receiveShadow = true;
+    sanctum.add(dais);
+    scene.add(sanctum);
+  }
+
+  // Planet Leader & 2 Guard slots
+  const leaderMeshInfo = createAlphaBossMesh();
+  leaderMeshInfo.group.scale.setScalar(0.85);
+  scene.add(leaderMeshInfo.group);
+
+  const planetLeader = {
+    kind: 'planet_leader',
+    faction: 'leader',
+    leaderName: 'Apex Alpha',
+    military: 60,
+    pride: 80,
+    intelligence: 40,
+    provoked: false,
+    conquered: false,
+    maxHp: 180,
+    baseMaxHp: 180,
+    hp: 180,
+    patrolSpeed: 2.2,
+    chaseSpeed: 6.8,
+    detectRadius: 22,
+    hitRadius: 2.2,
+    damage: 22,
+    baseDamage: 22,
+    loot: [
+      { type: 'basic', amount: 8, heal: 40 },
+      { type: 'chitin', amount: 6, heal: 0 },
+      { type: 'predator', amount: 8, heal: 0 },
+    ],
+    respawnDelay: 999999,
+    homePos: new THREE.Vector2(LEADER_SANCTUM_POS.x, LEADER_SANCTUM_POS.z),
+    group: leaderMeshInfo.group,
+    flashMaterials: leaderMeshInfo.flashMaterials,
+    active: true,
+    respawnTimer: 0,
+    flashTimer: 0,
+    hitInvulnTimer: 0,
+    attackCooldown: 0,
+    knockbackVel: new THREE.Vector3(),
+    waypoint: new THREE.Vector2(LEADER_SANCTUM_POS.x, LEADER_SANCTUM_POS.z),
+    animPhase: 0,
+  };
+  enemies.push(planetLeader);
+
+  const leaderGuards = [];
+  for (let i = 0; i < 2; i++) {
+    const gInfo = createRaiderMesh();
+    scene.add(gInfo.group);
+    const guard = {
+      kind: 'leader_guard',
+      faction: 'leader_guard',
+      maxHp: 75,
+      baseMaxHp: 75,
+      hp: 75,
+      patrolSpeed: 2.5,
+      chaseSpeed: 7.2,
+      detectRadius: 20,
+      hitRadius: 1.55,
+      damage: 16,
+      baseDamage: 16,
+      loot: [
+        { type: 'chitin', amount: 2, heal: 0 },
+        { type: 'predator', amount: 2, heal: 0 },
+      ],
+      respawnDelay: 999999,
+      homePos: new THREE.Vector2(
+        LEADER_SANCTUM_POS.x + (i === 0 ? -3.4 : 3.4),
+        LEADER_SANCTUM_POS.z - 2.0
+      ),
+      group: gInfo.group,
+      flashMaterials: gInfo.flashMaterials,
+      active: false,
+      respawnTimer: 0,
+      flashTimer: 0,
+      hitInvulnTimer: 0,
+      attackCooldown: 0,
+      knockbackVel: new THREE.Vector3(),
+      waypoint: new THREE.Vector2(LEADER_SANCTUM_POS.x, LEADER_SANCTUM_POS.z),
+      animPhase: i,
+    };
+    leaderGuards.push(guard);
+    enemies.push(guard);
+  }
+
+  function setPlanet(planet, planetStatus = null) {
     const showMerchant = planet.civilization === 'tribal' || planet.civilization === 'cyber';
     const showRaider = planet.civilization === 'raider' || planet.civilization === 'cyber';
     const showCyber = planet.civilization === 'cyber';
@@ -1244,6 +1351,49 @@ function createEcosystem(scene, rng) {
       e.maxHp = Math.round(e.baseMaxHp * tierMultiplier);
       e.hp = e.maxHp;
       e.damage = Math.round(e.baseDamage * tierMultiplier);
+    }
+
+    // Configure Planet Leader & Guards
+    const alreadyOwned =
+      typeof planetStatus === 'string' &&
+      (planetStatus.startsWith('Dikuasai') || planetStatus.startsWith('Sekutu'));
+
+    const isWild = planet.civilization === 'wild';
+    planetLeader.leaderName = isWild
+      ? `Apex Alpha ${planet.name}`
+      : planet.civilization === 'tribal'
+        ? `Chief ${planet.name}`
+        : planet.civilization === 'raider'
+          ? `Warlord ${planet.name}`
+          : `Council ${planet.name}`;
+    planetLeader.military = (isWild ? 40 : 45) + planet.danger * 18;
+    planetLeader.pride = isWild ? 90 : planet.civilization === 'raider' ? 85 : 55;
+    planetLeader.intelligence =
+      planet.civilization === 'cyber' ? 85 : isWild ? 25 : 50;
+    planetLeader.baseMaxHp = 130 + planet.danger * 35;
+    planetLeader.maxHp = planetLeader.baseMaxHp;
+    planetLeader.hp = planetLeader.maxHp;
+    planetLeader.provoked = false;
+    planetLeader.conquered = alreadyOwned;
+    planetLeader.active = true;
+    planetLeader.group.visible = true;
+    planetLeader.group.position.set(
+      LEADER_SANCTUM_POS.x,
+      getTerrainHeight(LEADER_SANCTUM_POS.x, LEADER_SANCTUM_POS.z),
+      LEADER_SANCTUM_POS.z
+    );
+
+    for (let i = 0; i < leaderGuards.length; i++) {
+      const g = leaderGuards[i];
+      g.active = !isWild && !alreadyOwned;
+      g.group.visible = g.active;
+      g.hp = Math.round(g.baseMaxHp * tierMultiplier);
+      g.maxHp = g.hp;
+      g.group.position.set(
+        g.homePos.x,
+        getTerrainHeight(g.homePos.x, g.homePos.y),
+        g.homePos.y
+      );
     }
 
     // Bring squad followers with the player to the new planet
@@ -1282,6 +1432,12 @@ function createEcosystem(scene, rng) {
     if (enemy.faction === 'merchant' && reputationCallback) {
       reputationCallback('attack_merchant');
     }
+    if (
+      (enemy.faction === 'leader' || enemy.faction === 'leader_guard') &&
+      !planetLeader.conquered
+    ) {
+      planetLeader.provoked = true;
+    }
 
     if (enemy.hp <= 0) {
       enemy.active = false;
@@ -1312,6 +1468,15 @@ function createEcosystem(scene, rng) {
       if (reputationCallback) {
         if (enemy.faction === 'raider') reputationCallback('kill_raider');
         else if (enemy.faction === 'boss') reputationCallback('kill_boss');
+        else if (enemy.faction === 'leader') {
+          planetLeader.conquered = true;
+          planetLeader.provoked = false;
+          for (let g = 0; g < leaderGuards.length; g++) {
+            leaderGuards[g].active = false;
+            leaderGuards[g].group.visible = false;
+          }
+          reputationCallback('conquer_leader_force');
+        }
       }
       return true;
     }
@@ -1486,11 +1651,37 @@ function createEcosystem(scene, rng) {
     return Math.hypot(pos.x - MERCHANT_CAMP_POS.x, pos.z - MERCHANT_CAMP_POS.z) < 8.5;
   }
 
+  function getNearbyLeader(pos) {
+    if (!pos || !planetLeader.active || planetLeader.conquered) return null;
+    const d = Math.hypot(
+      pos.x - planetLeader.group.position.x,
+      pos.z - planetLeader.group.position.z
+    );
+    return d < 8.5 ? planetLeader : null;
+  }
+
+  function provokeLeader() {
+    if (!planetLeader.conquered) {
+      planetLeader.provoked = true;
+    }
+  }
+
+  function pacifyLeader() {
+    planetLeader.provoked = false;
+    planetLeader.conquered = true;
+    for (let g = 0; g < leaderGuards.length; g++) {
+      leaderGuards[g].provoked = false;
+    }
+  }
+
   return {
     triggerPlasmaBeam,
     summonBrood,
     isNearMerchantCamp,
     getNearestInteractable,
+    getNearbyLeader,
+    provokeLeader,
+    pacifyLeader,
     recruitEnemy,
     getSquadStats,
     setTierMultiplier,
@@ -1765,7 +1956,9 @@ function createEcosystem(scene, rng) {
         const isHostile =
           enemy.faction === 'merchant'
             ? Boolean(isOutlaw)
-            : trait !== 'passive' && trait !== 'timid';
+            : enemy.faction === 'leader' || enemy.faction === 'leader_guard'
+              ? planetLeader.provoked && !planetLeader.conquered
+              : trait !== 'passive' && trait !== 'timid';
 
         if (trait === 'timid' && distToPlayer < 14 && distToPlayer > 0.01) {
           // Flee away from player
