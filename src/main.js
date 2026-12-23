@@ -17,7 +17,7 @@ import {
 } from './ui.js';
 
 const SAVE_KEY = 'alien-evo-3d-save-v1';
-const ARENA_RADIUS = 68;
+const ARENA_RADIUS = 238;
 const BASE_MOVE_SPEED = 12;
 const BASE_DASH_SPEED = 26;
 const DASH_DURATION = 0.22;
@@ -36,7 +36,7 @@ const camera = new THREE.PerspectiveCamera(
   55,
   window.innerWidth / window.innerHeight,
   0.1,
-  300
+  450
 );
 
 const renderer = new THREE.WebGLRenderer({
@@ -70,6 +70,9 @@ const biomeBadgeEl = document.getElementById('biome-badge');
 const squadBadgeEl = document.getElementById('squad-badge');
 const interactPromptEl = document.getElementById('interact-prompt');
 const warpPromptEl = document.getElementById('warp-prompt');
+const radarPanelEl = document.getElementById('radar-panel');
+const radarMarkersEl = document.getElementById('radar-markers');
+const radarLegendEl = document.getElementById('radar-legend');
 const skillPanelEl = document.getElementById('skill-panel');
 const skillNameEl = document.getElementById('skill-name');
 const skillStatusEl = document.getElementById('skill-status');
@@ -249,6 +252,44 @@ function updateHud() {
       skillNameEl.textContent = `[F] ${path.skillName}`;
     }
   }
+}
+
+function updateRadar() {
+  if (!radarPanelEl || !radarMarkersEl || !radarLegendEl) return;
+  const targets = world.getRadarTargets(player.group.position);
+  radarMarkersEl.innerHTML = '';
+
+  const px = player.group.position.x;
+  const pz = player.group.position.z;
+  const radarRange = 140;
+  const dialRadius = 46;
+  const legendParts = [];
+
+  for (let i = 0; i < targets.length; i++) {
+    const t = targets[i];
+    const dx = t.x - px;
+    const dz = t.z - pz;
+    const dist = Math.hypot(dx, dz);
+    const clampedDist = Math.min(dist, radarRange);
+    const ratio = dist > 0.01 ? clampedDist / radarRange : 0;
+    const angle = Math.atan2(dx, dz);
+
+    // Map world +X right, -Z up on radar dial
+    const mx = 56 + Math.sin(angle) * ratio * dialRadius;
+    const my = 56 - Math.cos(angle) * ratio * dialRadius;
+
+    const dot = document.createElement('div');
+    dot.className = 'radar-dot';
+    dot.textContent = t.label;
+    dot.style.backgroundColor = t.color;
+    dot.style.left = `${mx}px`;
+    dot.style.top = `${my}px`;
+    radarMarkersEl.appendChild(dot);
+
+    legendParts.push(`${t.label}:${Math.round(dist)}m`);
+  }
+
+  radarLegendEl.textContent = legendParts.join(' · ');
 }
 
 function updateSkillHud() {
@@ -1101,6 +1142,7 @@ function animate() {
   const elapsed = clock.elapsedTime;
 
   if (gamePhase === 'menu') {
+    if (radarPanelEl) radarPanelEl.hidden = true;
     // Slowly orbit camera over the live 3D arena
     const orbitAngle = elapsed * 0.14;
     camera.position.set(
@@ -1209,12 +1251,15 @@ function animate() {
       }
     }
     if (warpPromptEl) warpPromptEl.hidden = !showWarpPrompt;
+    if (radarPanelEl) radarPanelEl.hidden = false;
 
+    updateRadar();
     updateSkillHud();
     updateCamera(delta);
   } else {
     if (interactPromptEl) interactPromptEl.hidden = true;
     if (warpPromptEl) warpPromptEl.hidden = true;
+    if (radarPanelEl) radarPanelEl.hidden = true;
     // Paused (Cocoon, Trade, Warp, Respawn, or Game Over)
     player.update(elapsed, delta, { speedRatio: 0, isGrounded: true, verticalVelocity: 0 });
     updateCamera(delta);

@@ -34,11 +34,14 @@ const PALETTE = {
   alphaEye: 0xffaa33,
 };
 
-const ARENA_SPAWN_RADIUS = 58;
-const MERCHANT_CAMP_POS = new THREE.Vector3(-44, 0, -26);
-const RAIDER_CAMP_POS = new THREE.Vector3(46, 0, 24);
-const WARP_GATE_POS = new THREE.Vector3(0, 0, -50);
-const LEADER_SANCTUM_POS = new THREE.Vector3(0, 0, 46);
+const ARENA_SPAWN_RADIUS = 225;
+const SAFE_ZONE_RADIUS = 48;
+const MID_ZONE_RADIUS = 140;
+const MERCHANT_CAMP_POS = new THREE.Vector3(-135, 0, -85);
+const RAIDER_CAMP_POS = new THREE.Vector3(145, 0, 80);
+const WARP_GATE_POS = new THREE.Vector3(0, 0, -185);
+const LEADER_SANCTUM_POS = new THREE.Vector3(0, 0, 175);
+const CYBER_OUTPOST_POS = new THREE.Vector3(-90, 0, 130);
 
 /**
  * Deterministic seeded PRNG (Mulberry32) for reproducible world generation.
@@ -64,12 +67,12 @@ function createRng(seed) {
  */
 export function getTerrainHeight(x, z) {
   const dist = Math.hypot(x, z);
-  const arenaMask = THREE.MathUtils.smoothstep(dist, 14, 58);
+  const arenaMask = THREE.MathUtils.smoothstep(dist, 36, 130);
   const gentleWave =
-    Math.sin(x * 0.065) * Math.cos(z * 0.065) * 1.8 +
-    Math.sin(x * 0.14 + z * 0.11) * 0.55;
-  const microContour = Math.sin(x * 0.25) * Math.cos(z * 0.22) * 0.12;
-  const outerRim = Math.pow(THREE.MathUtils.clamp((dist - 72) / 48, 0, 1), 2) * 11;
+    Math.sin(x * 0.032) * Math.cos(z * 0.032) * 3.2 +
+    Math.sin(x * 0.08 + z * 0.06) * 0.9;
+  const microContour = Math.sin(x * 0.16) * Math.cos(z * 0.15) * 0.16;
+  const outerRim = Math.pow(THREE.MathUtils.clamp((dist - 242) / 55, 0, 1), 2) * 22;
 
   return microContour + gentleWave * arenaMask + outerRim;
 }
@@ -80,8 +83,8 @@ export function getTerrainHeight(x, z) {
  * @returns {THREE.Mesh}
  */
 function createTerrain(rng) {
-  const size = 240;
-  const segments = 76;
+  const size = 600;
+  const segments = 96;
   const geometry = new THREE.PlaneGeometry(size, size, segments, segments);
   geometry.rotateX(-Math.PI / 2);
 
@@ -234,9 +237,9 @@ function createTendrilSpire(rng, spireMat) {
 export function createWorld(scene) {
   const rng = createRng(42077);
 
-  // Warm dusk / muted ochre-moss atmosphere
+  // Warm dusk / muted ochre-moss atmosphere with expanded horizon fog
   scene.background = new THREE.Color(PALETTE.atmosphere);
-  scene.fog = new THREE.FogExp2(PALETTE.atmosphere, 0.0115);
+  scene.fog = new THREE.FogExp2(PALETTE.atmosphere, 0.0042);
 
   // Hemisphere + Directional lighting with shadow map
   const hemiLight = new THREE.HemisphereLight(
@@ -247,17 +250,18 @@ export function createWorld(scene) {
   scene.add(hemiLight);
 
   const dirLight = new THREE.DirectionalLight(PALETTE.sunLight, 1.8);
-  dirLight.position.set(42, 56, 32);
+  dirLight.position.set(55, 78, 42);
   dirLight.castShadow = true;
   dirLight.shadow.mapSize.set(2048, 2048);
   dirLight.shadow.camera.near = 5;
-  dirLight.shadow.camera.far = 160;
-  dirLight.shadow.camera.left = -65;
-  dirLight.shadow.camera.right = 65;
-  dirLight.shadow.camera.top = 65;
-  dirLight.shadow.camera.bottom = -65;
+  dirLight.shadow.camera.far = 220;
+  dirLight.shadow.camera.left = -90;
+  dirLight.shadow.camera.right = 90;
+  dirLight.shadow.camera.top = 90;
+  dirLight.shadow.camera.bottom = -90;
   dirLight.shadow.bias = -0.0005;
   scene.add(dirLight);
+  scene.add(dirLight.target);
 
   // Terrain
   const terrain = createTerrain(rng);
@@ -300,9 +304,9 @@ export function createWorld(scene) {
   // Scatter rocks and flora outside a clean central spawn clearing
   const swayProps = [];
 
-  for (let i = 0; i < 42; i++) {
+  for (let i = 0; i < 110; i++) {
     const angle = rng() * Math.PI * 2;
-    const dist = 11 + rng() * 68;
+    const dist = 16 + rng() * 218;
     const x = Math.cos(angle) * dist;
     const z = Math.sin(angle) * dist;
     const y = getTerrainHeight(x, z);
@@ -313,9 +317,9 @@ export function createWorld(scene) {
     scene.add(cluster);
   }
 
-  for (let i = 0; i < 36; i++) {
+  for (let i = 0; i < 95; i++) {
     const angle = rng() * Math.PI * 2;
-    const dist = 9 + rng() * 62;
+    const dist = 14 + rng() * 210;
     const x = Math.cos(angle) * dist;
     const z = Math.sin(angle) * dist;
     const y = getTerrainHeight(x, z);
@@ -387,6 +391,12 @@ export function createWorld(scene) {
         item.mesh.rotation.z =
           item.baseRotZ + Math.sin(elapsed * item.speed + item.phase) * 0.025;
       }
+      if (playerContext && playerContext.position) {
+        const px = playerContext.position.x;
+        const pz = playerContext.position.z;
+        dirLight.position.set(px + 55, 78, pz + 42);
+        dirLight.target.position.set(px, 0, pz);
+      }
       warpGate.update(elapsed, delta, playerContext ? playerContext.warpUnlocked : false);
       ecosystem.update(elapsed, delta, playerContext);
     },
@@ -399,6 +409,7 @@ export function createWorld(scene) {
     pacifyLeader: ecosystem.pacifyLeader,
     recruitEnemy: ecosystem.recruitEnemy,
     getSquadStats: ecosystem.getSquadStats,
+    getRadarTargets: ecosystem.getRadarTargets,
     isNearWarpGate(pos) {
       if (!pos) return false;
       return Math.hypot(pos.x - WARP_GATE_POS.x, pos.z - WARP_GATE_POS.z) < 7.5;
@@ -467,10 +478,16 @@ function buildWarpGate(scene) {
  * @param {number} minDistFromAvoid
  * @returns {{ x: number, z: number }}
  */
-function pickSpawnPoint(rng, avoidPos = null, minDistFromAvoid = 12) {
-  for (let attempt = 0; attempt < 10; attempt++) {
+function pickSpawnPoint(
+  rng,
+  avoidPos = null,
+  minDistFromAvoid = 14,
+  minRadius = 8,
+  maxRadius = ARENA_SPAWN_RADIUS
+) {
+  for (let attempt = 0; attempt < 12; attempt++) {
     const angle = rng() * Math.PI * 2;
-    const dist = 8 + rng() * (ARENA_SPAWN_RADIUS - 8);
+    const dist = minRadius + rng() * Math.max(4, maxRadius - minRadius);
     const x = Math.cos(angle) * dist;
     const z = Math.sin(angle) * dist;
     if (!avoidPos || Math.hypot(x - avoidPos.x, z - avoidPos.z) >= minDistFromAvoid) {
@@ -478,9 +495,10 @@ function pickSpawnPoint(rng, avoidPos = null, minDistFromAvoid = 12) {
     }
   }
   const fallbackAngle = rng() * Math.PI * 2;
+  const fallbackDist = (minRadius + maxRadius) * 0.5;
   return {
-    x: Math.cos(fallbackAngle) * 32,
-    z: Math.sin(fallbackAngle) * 32,
+    x: Math.cos(fallbackAngle) * fallbackDist,
+    z: Math.sin(fallbackAngle) * fallbackDist,
   };
 }
 
@@ -705,9 +723,11 @@ function createEcosystem(scene, rng) {
   ];
 
   for (const cfg of enemyConfigs) {
+    const zoneMin = cfg.kind === 'predator' ? MID_ZONE_RADIUS : SAFE_ZONE_RADIUS + 8;
+    const zoneMax = cfg.kind === 'predator' ? ARENA_SPAWN_RADIUS : MID_ZONE_RADIUS + 20;
     for (let i = 0; i < cfg.count; i++) {
       const { group, flashMaterials } = cfg.buildMesh();
-      const { x, z } = pickSpawnPoint(rng, new THREE.Vector3(0, 0, 0), 14);
+      const { x, z } = pickSpawnPoint(rng, new THREE.Vector3(0, 0, 0), SAFE_ZONE_RADIUS + 6, zoneMin, zoneMax);
       group.position.set(x, getTerrainHeight(x, z), z);
       scene.add(group);
 
@@ -862,8 +882,8 @@ function createEcosystem(scene, rng) {
 
   function buildCyberOutpost() {
     const outpost = new THREE.Group();
-    const ox = -24;
-    const oz = 38;
+    const ox = CYBER_OUTPOST_POS.x;
+    const oz = CYBER_OUTPOST_POS.z;
     outpost.position.set(ox, getTerrainHeight(ox, oz), oz);
 
     const metalMat = new THREE.MeshStandardMaterial({
@@ -1104,11 +1124,11 @@ function createEcosystem(scene, rng) {
     });
   }
 
-  // 1 Alpha Mini-Boss roaming far outer rim
+  // 1 Alpha Mini-Boss roaming far outer danger zone
   {
     const { group, flashMaterials } = createAlphaBossMesh();
-    const bx = -12;
-    const bz = 52;
+    const bx = -45;
+    const bz = 190;
     group.position.set(bx, getTerrainHeight(bx, bz), bz);
     scene.add(group);
     enemies.push({
@@ -1135,7 +1155,7 @@ function createEcosystem(scene, rng) {
       hitInvulnTimer: 0,
       attackCooldown: 0,
       knockbackVel: new THREE.Vector3(),
-      waypoint: new THREE.Vector2(28, -44),
+      waypoint: new THREE.Vector2(90, -140),
       animPhase: 0,
     });
   }
@@ -1153,7 +1173,7 @@ function createEcosystem(scene, rng) {
     const cx = centerPos ? centerPos.x : 0;
     const cz = centerPos ? centerPos.z : 0;
     const angle = rng() * Math.PI * 2;
-    const dist = 16 + rng() * 24;
+    const dist = 24 + rng() * 34;
     let x = cx + Math.cos(angle) * dist;
     let z = cz + Math.sin(angle) * dist;
     const r = Math.hypot(x, z);
@@ -1165,30 +1185,49 @@ function createEcosystem(scene, rng) {
     return { x, z };
   }
 
+  function pickSpeciesForZone(x, z) {
+    const distFromOrigin = Math.hypot(x, z);
+    if (distFromOrigin < SAFE_ZONE_RADIUS) {
+      const safeOnly = speciesCatalog.filter(
+        (s) => s.aiTrait === 'passive' || s.aiTrait === 'timid'
+      );
+      if (safeOnly.length > 0) return safeOnly[Math.floor(rng() * safeOnly.length)];
+    } else if (distFromOrigin >= MID_ZONE_RADIUS) {
+      const dangerList = speciesCatalog.filter(
+        (s) => s.aiTrait === 'aggressive' || s.aiTrait === 'intelligent' || s.aiTrait === 'territorial'
+      );
+      if (dangerList.length > 0 && rng() < 0.7) {
+        return dangerList[Math.floor(rng() * dangerList.length)];
+      }
+    }
+    return speciesCatalog[Math.floor(rng() * speciesCatalog.length)];
+  }
+
   function assignProceduralSpecies(enemy, species, nearPos) {
     if (enemy.group) {
       scene.remove(enemy.group);
     }
-    const { group, flashMaterials } = buildSpeciesMesh(species);
     const { x, z } = pickProceduralSpawnNear(nearPos);
+    const zonedSpecies = pickSpeciesForZone(x, z) || species;
+    const { group, flashMaterials } = buildSpeciesMesh(zonedSpecies);
     group.position.set(x, getTerrainHeight(x, z), z);
     scene.add(group);
 
-    enemy.species = species;
+    enemy.species = zonedSpecies;
     enemy.group = group;
     enemy.flashMaterials = flashMaterials;
-    enemy.aiTrait = species.aiTrait;
-    enemy.baseMaxHp = species.maxHp;
-    enemy.baseDamage = species.damage;
-    enemy.maxHp = Math.round(species.maxHp * tierMultiplier);
+    enemy.aiTrait = zonedSpecies.aiTrait;
+    enemy.baseMaxHp = zonedSpecies.maxHp;
+    enemy.baseDamage = zonedSpecies.damage;
+    enemy.maxHp = Math.round(zonedSpecies.maxHp * tierMultiplier);
     enemy.hp = enemy.maxHp;
-    enemy.damage = Math.round(species.damage * tierMultiplier);
-    enemy.patrolSpeed = species.speed * 0.52;
-    enemy.chaseSpeed = species.speed;
-    enemy.detectRadius = species.aiTrait === 'territorial' ? 11 : 18;
-    enemy.hitRadius = 1.35 * species.sizeScale;
-    enemy.dnaType = species.signatureDna.dnaType;
-    enemy.dnaAmount = species.signatureDna.amount;
+    enemy.damage = Math.round(zonedSpecies.damage * tierMultiplier);
+    enemy.patrolSpeed = zonedSpecies.speed * 0.52;
+    enemy.chaseSpeed = zonedSpecies.speed;
+    enemy.detectRadius = zonedSpecies.aiTrait === 'territorial' ? 11 : 18;
+    enemy.hitRadius = 1.35 * zonedSpecies.sizeScale;
+    enemy.dnaType = zonedSpecies.signatureDna.dnaType;
+    enemy.dnaAmount = zonedSpecies.signatureDna.amount;
     enemy.territoryPos = new THREE.Vector2(x, z);
     enemy.waypoint.set(x + (rng() - 0.5) * 14, z + (rng() - 0.5) * 14);
     enemy.knockbackVel.set(0, 0, 0);
@@ -1674,6 +1713,42 @@ function createEcosystem(scene, rng) {
     }
   }
 
+  function getRadarTargets(playerPos) {
+    const targets = [
+      { id: 'warp', label: 'W', name: 'WARP', color: '#76c7c0', x: WARP_GATE_POS.x, z: WARP_GATE_POS.z },
+    ];
+    if (planetLeader.active && !planetLeader.conquered) {
+      targets.push({
+        id: 'leader',
+        label: 'P',
+        name: 'PEMIMPIN',
+        color: '#e84a27',
+        x: planetLeader.group.position.x,
+        z: planetLeader.group.position.z,
+      });
+    }
+    // Nearest active civilization outpost
+    const outposts = [];
+    if (merchantCampGroup.visible) {
+      outposts.push({ id: 'outpost', label: 'K', name: 'KOLONI', color: '#d9b84a', x: MERCHANT_CAMP_POS.x, z: MERCHANT_CAMP_POS.z });
+    }
+    if (artifactChest.camp.visible) {
+      outposts.push({ id: 'outpost', label: 'R', name: 'RAIDER', color: '#d45d3b', x: RAIDER_CAMP_POS.x, z: RAIDER_CAMP_POS.z });
+    }
+    if (cyberOutpostGroup.visible) {
+      outposts.push({ id: 'outpost', label: 'C', name: 'SIBER', color: '#a8c454', x: CYBER_OUTPOST_POS.x, z: CYBER_OUTPOST_POS.z });
+    }
+    if (outposts.length > 0 && playerPos) {
+      outposts.sort(
+        (a, b) =>
+          Math.hypot(a.x - playerPos.x, a.z - playerPos.z) -
+          Math.hypot(b.x - playerPos.x, b.z - playerPos.z)
+      );
+      targets.push(outposts[0]);
+    }
+    return targets;
+  }
+
   return {
     triggerPlasmaBeam,
     summonBrood,
@@ -1684,6 +1759,7 @@ function createEcosystem(scene, rng) {
     pacifyLeader,
     recruitEnemy,
     getSquadStats,
+    getRadarTargets,
     setTierMultiplier,
     setPlanet,
     getSpeciesCatalog: () => speciesCatalog,
@@ -1942,7 +2018,7 @@ function createEcosystem(scene, rng) {
         const distToPlayer = Math.hypot(dx, dz);
 
         // Dynamic despawn/respawn when procedural species is far from player
-        if (enemy.kind === 'procedural' && distToPlayer > 54) {
+        if (enemy.kind === 'procedural' && distToPlayer > 78) {
           const nextSp = speciesCatalog[Math.floor(rng() * speciesCatalog.length)];
           assignProceduralSpecies(enemy, nextSp, playerPos);
           continue;
@@ -2012,10 +2088,24 @@ function createEcosystem(scene, rng) {
         pos.z += (moveZ * moveSpeed + enemy.knockbackVel.z) * delta;
         enemy.knockbackVel.multiplyScalar(Math.exp(-8 * delta));
 
+        // Keep aggressive creatures out of the Safe Landing Zone (radius < 46)
+        const rFromOrigin = Math.hypot(pos.x, pos.z);
+        if (
+          isHostile &&
+          enemy.kind !== 'leader' &&
+          enemy.kind !== 'leader_guard' &&
+          rFromOrigin < SAFE_ZONE_RADIUS - 2 &&
+          rFromOrigin > 0.01
+        ) {
+          const pushOut = (SAFE_ZONE_RADIUS - 2) / rFromOrigin;
+          pos.x *= pushOut;
+          pos.z *= pushOut;
+        }
+
         // Keep within arena bounds
         const r = Math.hypot(pos.x, pos.z);
-        if (r > ARENA_SPAWN_RADIUS + 6) {
-          const clampScale = (ARENA_SPAWN_RADIUS + 6) / r;
+        if (r > ARENA_SPAWN_RADIUS + 12) {
+          const clampScale = (ARENA_SPAWN_RADIUS + 12) / r;
           pos.x *= clampScale;
           pos.z *= clampScale;
         }

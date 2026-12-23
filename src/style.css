@@ -844,6 +844,86 @@ canvas {
   width: min(920px, 100%);
 }
 
+/* Compass / Mini-Radar HUD */
+.radar-panel {
+  position: fixed;
+  bottom: 16px;
+  right: 18px;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  background-color: #18130f;
+  border: 2px solid #d8c5a3;
+  box-shadow: 4px 4px 0 #0b0806;
+  padding: 10px;
+  pointer-events: none;
+  user-select: none;
+}
+
+.radar-panel[hidden] {
+  display: none;
+}
+
+.radar-dial {
+  position: relative;
+  width: 112px;
+  height: 112px;
+  border-radius: 50%;
+  background-color: #221b15;
+  border: 2px solid #7d684c;
+}
+
+.radar-crosshair {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background:
+    linear-gradient(to right, transparent 49%, rgba(125, 104, 76, 0.3) 50%, transparent 51%),
+    linear-gradient(to bottom, transparent 49%, rgba(125, 104, 76, 0.3) 50%, transparent 51%);
+}
+
+.radar-player {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 8px;
+  height: 8px;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background-color: #f3e8d2;
+}
+
+.radar-markers {
+  position: absolute;
+  inset: 0;
+}
+
+.radar-dot {
+  position: absolute;
+  width: 16px;
+  height: 16px;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 9px;
+  font-weight: 700;
+  color: #18130f;
+  border: 1px solid #18130f;
+}
+
+.radar-legend {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  color: #c9b48e;
+  text-align: center;
+  line-height: 1.35;
+}
+
 .evo-card.is-undiscovered {
   opacity: 0.68;
   border-style: dashed;
