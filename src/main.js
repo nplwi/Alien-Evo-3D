@@ -6,6 +6,7 @@ import {
   createEvolutionUI,
   createGameMenuUI,
   createNotificationFeed,
+  createTradeUI,
 } from './ui.js';
 
 const SAVE_KEY = 'alien-evo-3d-save-v1';
@@ -56,6 +57,8 @@ const hpFillEl = document.getElementById('hp-fill');
 const hpTrackEl = document.querySelector('.hp-track');
 const modeBadgeEl = document.getElementById('mode-badge');
 const evoTitleBadgeEl = document.getElementById('evo-title-badge');
+const lifePathBadgeEl = document.getElementById('lifepath-badge');
+const interactPromptEl = document.getElementById('interact-prompt');
 const skillPanelEl = document.getElementById('skill-panel');
 const skillNameEl = document.getElementById('skill-name');
 const skillStatusEl = document.getElementById('skill-status');
@@ -75,7 +78,25 @@ const playerState = {
     chitin: 0,
     predator: 0,
   },
+  reputation: {
+    raiderKills: 0,
+    merchantAttacks: 0,
+    colonyTrades: 0,
+  },
 };
+
+function getLifePathStatus() {
+  if (playerState.reputation.merchantAttacks > 0) {
+    return { label: 'BAJAK LAUT / OUTLAW', cls: 'is-outlaw' };
+  }
+  if (playerState.reputation.raiderKills >= 2) {
+    return { label: 'PEMBURU LIAR', cls: 'is-hunter' };
+  }
+  if (playerState.reputation.colonyTrades >= 1 || player.evolutionPath === 'biohive') {
+    return { label: 'PEMIMPIN / PELINDUNG', cls: 'is-protector' };
+  }
+  return { label: 'PENGEMBARA', cls: '' };
+}
 
 let gamePhase = 'menu'; // 'menu' | 'playing' | 'respawn' | 'gameover'
 
@@ -99,6 +120,7 @@ function writeSave() {
       dna: { ...playerState.dna },
       mutations: { ...player.mutationLevels },
       evolutionPath: player.evolutionPath,
+      reputation: { ...playerState.reputation },
       updatedAt: Date.now(),
     };
     localStorage.setItem(SAVE_KEY, JSON.stringify(payload));
@@ -144,6 +166,12 @@ function updateHud() {
     evoTitleBadgeEl.className = 'evo-title-badge';
     if (path) evoTitleBadgeEl.classList.add(`is-${path.id}`);
   }
+  if (lifePathBadgeEl) {
+    const life = getLifePathStatus();
+    lifePathBadgeEl.textContent = life.label;
+    lifePathBadgeEl.className = 'lifepath-badge';
+    if (life.cls) lifePathBadgeEl.classList.add(life.cls);
+  }
   if (skillPanelEl && skillNameEl) {
     skillPanelEl.hidden = !path;
     if (path) {
@@ -174,6 +202,16 @@ const evolutionUI = createEvolutionUI({
   baseMaxHp: BASE_MAX_HP,
   onHudUpdate: updateHud,
   onSave: writeSave,
+});
+
+const tradeUI = createTradeUI({
+  playerState,
+  onHudUpdate: updateHud,
+  onSave: writeSave,
+  onTradeComplete: (itemName) => {
+    playerState.reputation.colonyTrades += 1;
+    notifications.push(`BARTER: ${itemName.toUpperCase()}`, 'basic');
+  },
 });
 
 // Movement & combat state
@@ -229,6 +267,9 @@ function startNewRun(mode) {
   playerState.dna.basic = 0;
   playerState.dna.chitin = 0;
   playerState.dna.predator = 0;
+  playerState.reputation.raiderKills = 0;
+  playerState.reputation.merchantAttacks = 0;
+  playerState.reputation.colonyTrades = 0;
 
   for (const key of Object.keys(player.mutationLevels)) {
     player.applyMutation(key, 0);
@@ -243,6 +284,7 @@ function startNewRun(mode) {
 
   gamePhase = 'playing';
   evolutionUI.close();
+  tradeUI.close();
   menuUI.showGameplay();
   updateHud();
   writeSave();
@@ -259,6 +301,10 @@ function continueSavedRun() {
   playerState.dna.basic = Number(saved.dna.basic) || 0;
   playerState.dna.chitin = Number(saved.dna.chitin) || 0;
   playerState.dna.predator = Number(saved.dna.predator) || 0;
+  const rep = saved.reputation || {};
+  playerState.reputation.raiderKills = Number(rep.raiderKills) || 0;
+  playerState.reputation.merchantAttacks = Number(rep.merchantAttacks) || 0;
+  playerState.reputation.colonyTrades = Number(rep.colonyTrades) || 0;
 
   for (const key of Object.keys(player.mutationLevels)) {
     const lv = Number(saved.mutations[key]) || 0;
@@ -274,6 +320,7 @@ function continueSavedRun() {
 
   gamePhase = 'playing';
   evolutionUI.close();
+  tradeUI.close();
   menuUI.showGameplay();
   updateHud();
 }
@@ -317,17 +364,37 @@ window.addEventListener('keydown', (event) => {
   if (event.code === 'KeyE' && !event.repeat) {
     event.preventDefault();
     keys.clear();
+    tradeUI.close();
     evolutionUI.toggle();
     return;
   }
 
-  if (event.code === 'Escape' && evolutionUI.isOpen()) {
+  if (event.code === 'KeyG' && !event.repeat) {
+    if (tradeUI.isOpen()) {
+      event.preventDefault();
+      tradeUI.close();
+      return;
+    }
+    if (
+      !evolutionUI.isOpen() &&
+      playerState.reputation.merchantAttacks === 0 &&
+      world.isNearMerchantCamp(player.group.position)
+    ) {
+      event.preventDefault();
+      keys.clear();
+      tradeUI.open();
+      return;
+    }
+  }
+
+  if (event.code === 'Escape' && (evolutionUI.isOpen() || tradeUI.isOpen())) {
     event.preventDefault();
     evolutionUI.close();
+    tradeUI.close();
     return;
   }
 
-  if (evolutionUI.isOpen()) return;
+  if (evolutionUI.isOpen() || tradeUI.isOpen()) return;
 
   if (event.code === 'Space') {
     event.preventDefault();
@@ -530,6 +597,30 @@ function handleCollectDna({ type, amount, heal }) {
   writeSave();
 }
 
+function handleReputationEvent(evt) {
+  const prevLabel = getLifePathStatus().label;
+  if (evt === 'attack_merchant') {
+    if (playerState.reputation.merchantAttacks === 0) {
+      notifications.push('KOLONI MENJADI MUSUH!', 'damage');
+    }
+    playerState.reputation.merchantAttacks += 1;
+  } else if (evt === 'kill_raider') {
+    playerState.reputation.raiderKills += 1;
+  } else if (evt === 'kill_boss') {
+    playerState.reputation.raiderKills += 2;
+    notifications.push('ALPHA BOSS DIKALAHKAN!', 'chitin');
+  } else if (evt === 'loot_artifact') {
+    notifications.push('ARTIFACT DNA LANGKA!', 'chitin');
+  }
+
+  const nextLabel = getLifePathStatus().label;
+  if (nextLabel !== prevLabel) {
+    notifications.push(`GELAR BARU: ${nextLabel}`, 'chitin');
+  }
+  updateHud();
+  writeSave();
+}
+
 function handlePlayerHit(damage, pushDir) {
   if (invulnTimer > 0 || gamePhase !== 'playing') return;
 
@@ -544,6 +635,7 @@ function handlePlayerHit(damage, pushDir) {
 
   if (playerState.hp <= 0) {
     evolutionUI.close();
+    tradeUI.close();
     keys.clear();
     if (playerState.mode === 'hardcore') {
       clearSave();
@@ -573,7 +665,7 @@ function animate() {
     camera.lookAt(0, 1.5, 0);
     world.update(elapsed, delta, null);
     player.update(elapsed, delta, { speedRatio: 0, isGrounded: true, verticalVelocity: 0 });
-  } else if (gamePhase === 'playing' && !evolutionUI.isOpen()) {
+  } else if (gamePhase === 'playing' && !evolutionUI.isOpen() && !tradeUI.isOpen()) {
     const { speedRatio, isDashing, isPouncing, hasInput } = updatePlayer(delta);
     player.update(elapsed, delta, {
       speedRatio,
@@ -590,8 +682,10 @@ function animate() {
       isAttacking: isPouncing || isDashing || hasInput,
       attackDamage,
       isInvulnerable: invulnTimer > 0 || isDashing || isPouncing,
+      isOutlaw: playerState.reputation.merchantAttacks > 0,
       onCollectDna: handleCollectDna,
       onPlayerHit: handlePlayerHit,
+      onReputationEvent: handleReputationEvent,
       onPlayerHitEnemy: isPouncing
         ? (dmg) => {
             const heal = Math.max(10, Math.round(dmg * 0.35));
@@ -602,10 +696,18 @@ function animate() {
         : null,
     });
 
+    if (interactPromptEl) {
+      const showPrompt =
+        playerState.reputation.merchantAttacks === 0 &&
+        world.isNearMerchantCamp(player.group.position);
+      interactPromptEl.hidden = !showPrompt;
+    }
+
     updateSkillHud();
     updateCamera(delta);
   } else {
-    // Paused (Cocoon, Respawn, or Game Over)
+    if (interactPromptEl) interactPromptEl.hidden = true;
+    // Paused (Cocoon, Trade, Respawn, or Game Over)
     player.update(elapsed, delta, { speedRatio: 0, isGrounded: true, verticalVelocity: 0 });
     updateCamera(delta);
   }

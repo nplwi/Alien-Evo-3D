@@ -52,6 +52,10 @@
           <span class="evo-title-label">BENTUK:</span>
           <span id="evo-title-badge" class="evo-title-badge">LARVA ORGANIK</span>
         </div>
+        <div class="evo-title-row">
+          <span class="evo-title-label">REPUTASI:</span>
+          <span id="lifepath-badge" class="lifepath-badge">PENGEMBARA</span>
+        </div>
       </div>
 
       <div id="skill-panel" class="hud-panel hud-skill" hidden>
@@ -90,10 +94,32 @@
       <span>SHIFT: DASH SERANG</span>
       <span>F: SKILL EVOLUSI</span>
       <span>E: KOKON EVOLUSI</span>
+      <span>G: DAGANG KOLONI</span>
+    </div>
+
+    <!-- Proximity Trade Prompt -->
+    <div id="interact-prompt" class="interact-prompt" hidden>
+      [G] BERDAGANG DENGAN KOLONI PEDAGANG
     </div>
 
     <!-- Floating Event Notifications -->
     <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+    <!-- Merchant Colony Trade Modal -->
+    <section id="trade-modal" class="cocoon-modal" role="dialog" aria-modal="true" aria-labelledby="trade-title" hidden>
+      <div class="cocoon-dialog">
+        <header class="cocoon-header">
+          <div>
+            <p class="cocoon-kicker">KOLONI PENGUMPUL SPORA // NETRAL</p>
+            <h2 id="trade-title" class="cocoon-title">BARTER BIOMASSA</h2>
+          </div>
+          <button id="btn-trade-close" class="cocoon-close" type="button">TUTUP [G]</button>
+        </header>
+
+        <div id="trade-feedback" class="cocoon-feedback" aria-live="polite"></div>
+        <div id="trade-grid" class="cocoon-grid"></div>
+      </div>
+    </section>
 
     <!-- Cocoon / Evolution Modal -->
     <section id="cocoon-modal" class="cocoon-modal" role="dialog" aria-modal="true" aria-labelledby="cocoon-title" hidden>

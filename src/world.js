@@ -22,9 +22,19 @@ const PALETTE = {
   predatorBody: 0x9e3e29,
   predatorCrest: 0xc9a578,
   predatorEye: 0xe86a38,
+  colonyTent: 0x4f6839,
+  colonyLantern: 0xd9b84a,
+  raiderWood: 0x3b261d,
+  raiderBanner: 0xb83e26,
+  artifactGlow: 0x76c7c0,
+  alphaBody: 0x5c2318,
+  alphaArmor: 0x2b1e19,
+  alphaEye: 0xffaa33,
 };
 
 const ARENA_SPAWN_RADIUS = 58;
+const MERCHANT_CAMP_POS = new THREE.Vector3(-44, 0, -26);
+const RAIDER_CAMP_POS = new THREE.Vector3(46, 0, 24);
 
 /**
  * Deterministic seeded PRNG (Mulberry32) for reproducible world generation.
@@ -323,7 +333,7 @@ export function createWorld(scene) {
     });
   }
 
-  // Ecosystem: 3 DNA sources (Biomass Spores, Chitin Mites, Fast Predators)
+  // Ecosystem: 3 DNA sources, 2 Outposts (Merchant & Raider), & Alpha Mini-Boss
   const ecosystem = createEcosystem(scene, rng);
 
   return {
@@ -337,6 +347,7 @@ export function createWorld(scene) {
     },
     triggerPlasmaBeam: ecosystem.triggerPlasmaBeam,
     summonBrood: ecosystem.summonBrood,
+    isNearMerchantCamp: ecosystem.isNearMerchantCamp,
   };
 }
 
@@ -609,9 +620,381 @@ function createEcosystem(scene, rng) {
     }
   }
 
+  // 1. Outpost Structures
+  function buildMerchantOutpost() {
+    const camp = new THREE.Group();
+    const cx = MERCHANT_CAMP_POS.x;
+    const cz = MERCHANT_CAMP_POS.z;
+    camp.position.set(cx, getTerrainHeight(cx, cz), cz);
+
+    const tentMat = new THREE.MeshStandardMaterial({
+      color: PALETTE.colonyTent,
+      roughness: 0.85,
+      flatShading: true,
+    });
+    const trimMat = new THREE.MeshStandardMaterial({
+      color: PALETTE.rockWarm,
+      roughness: 0.88,
+      flatShading: true,
+    });
+    const lanternMat = new THREE.MeshStandardMaterial({
+      color: PALETTE.colonyLantern,
+      emissive: PALETTE.colonyLantern,
+      emissiveIntensity: 0.85,
+      flatShading: true,
+    });
+
+    // Organic spore domes
+    const domeOffsets = [
+      { x: -3.2, z: -2.0, s: 1.2 },
+      { x: 3.4, z: -1.6, s: 0.95 },
+      { x: 0.2, z: -4.2, s: 1.35 },
+    ];
+    for (const d of domeOffsets) {
+      const dome = new THREE.Mesh(
+        new THREE.ConeGeometry(2.0 * d.s, 2.5 * d.s, 6),
+        tentMat
+      );
+      dome.position.set(d.x, 1.15 * d.s, d.z);
+      dome.castShadow = true;
+      dome.receiveShadow = true;
+      camp.add(dome);
+    }
+
+    // Crystal trade totem & warm lantern
+    const totem = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.7, 3.2, 6), trimMat);
+    totem.position.set(0, 1.6, 0.4);
+    totem.castShadow = true;
+    camp.add(totem);
+
+    const lantern = new THREE.Mesh(new THREE.OctahedronGeometry(0.5, 0), lanternMat);
+    lantern.position.set(0, 3.6, 0.4);
+    camp.add(lantern);
+
+    const campLight = new THREE.PointLight(PALETTE.colonyLantern, 2.2, 16, 1.5);
+    campLight.position.set(0, 3.6, 0.4);
+    camp.add(campLight);
+
+    scene.add(camp);
+  }
+
+  function buildRaiderOutpost() {
+    const camp = new THREE.Group();
+    const cx = RAIDER_CAMP_POS.x;
+    const cz = RAIDER_CAMP_POS.z;
+    camp.position.set(cx, getTerrainHeight(cx, cz), cz);
+
+    const woodMat = new THREE.MeshStandardMaterial({
+      color: PALETTE.raiderWood,
+      roughness: 0.92,
+      flatShading: true,
+    });
+    const bannerMat = new THREE.MeshStandardMaterial({
+      color: PALETTE.raiderBanner,
+      emissive: 0x5c1409,
+      emissiveIntensity: 0.45,
+      roughness: 0.7,
+      flatShading: true,
+    });
+
+    // Spiked palisade ring
+    const spikeCount = 10;
+    for (let i = 0; i < spikeCount; i++) {
+      const a = (i / spikeCount) * Math.PI * 2;
+      if (Math.abs(a - Math.PI) < 0.45) continue; // Entrance gap
+      const spike = new THREE.Mesh(new THREE.ConeGeometry(0.45, 3.4, 5), woodMat);
+      spike.position.set(Math.cos(a) * 5.8, 1.5, Math.sin(a) * 5.8);
+      spike.rotation.z = Math.cos(a) * -0.18;
+      spike.rotation.x = Math.sin(a) * 0.18;
+      spike.castShadow = true;
+      camp.add(spike);
+    }
+
+    // Ancient watchtower
+    const tower = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 1.35, 5.2, 5), woodMat);
+    tower.position.set(2.8, 2.5, -2.5);
+    tower.castShadow = true;
+    camp.add(tower);
+
+    const flag = new THREE.Mesh(new THREE.ConeGeometry(0.55, 1.4, 4), bannerMat);
+    flag.position.set(2.8, 5.5, -2.5);
+    camp.add(flag);
+
+    // Artifact / Rare DNA Chest in the center
+    const chestGroup = new THREE.Group();
+    const chestBase = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.85, 1.0), woodMat);
+    chestBase.position.y = 0.42;
+    chestBase.castShadow = true;
+    chestGroup.add(chestBase);
+
+    const crystalMat = new THREE.MeshStandardMaterial({
+      color: PALETTE.artifactGlow,
+      emissive: PALETTE.artifactGlow,
+      emissiveIntensity: 0.9,
+      flatShading: true,
+    });
+    const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.42, 0), crystalMat);
+    core.position.y = 1.25;
+    chestGroup.add(core);
+
+    camp.add(chestGroup);
+    scene.add(camp);
+
+    return {
+      group: chestGroup,
+      core,
+      worldPos: new THREE.Vector3(cx, getTerrainHeight(cx, cz), cz),
+      active: true,
+      respawnTimer: 0,
+    };
+  }
+
+  function createMerchantMesh() {
+    const group = new THREE.Group();
+    const robeMat = new THREE.MeshStandardMaterial({
+      color: PALETTE.colonyTent,
+      roughness: 0.8,
+      flatShading: true,
+    });
+    const packMat = new THREE.MeshStandardMaterial({
+      color: PALETTE.colonyLantern,
+      emissive: PALETTE.colonyLantern,
+      emissiveIntensity: 0.35,
+      flatShading: true,
+    });
+
+    const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.42, 0.6, 4, 6), robeMat);
+    body.position.y = 0.82;
+    body.castShadow = true;
+    group.add(body);
+
+    const head = new THREE.Mesh(new THREE.DodecahedronGeometry(0.32, 0), robeMat);
+    head.position.set(0, 1.48, 0.12);
+    head.castShadow = true;
+    group.add(head);
+
+    const pack = new THREE.Mesh(new THREE.IcosahedronGeometry(0.34, 0), packMat);
+    pack.position.set(0, 0.95, -0.42);
+    pack.castShadow = true;
+    group.add(pack);
+
+    return {
+      group,
+      flashMaterials: [
+        { mat: robeMat, baseEmissive: 0x000000, baseIntensity: 0 },
+        { mat: packMat, baseEmissive: PALETTE.colonyLantern, baseIntensity: 0.35 },
+      ],
+    };
+  }
+
+  function createRaiderMesh() {
+    const group = new THREE.Group();
+    const bodyMat = new THREE.MeshStandardMaterial({
+      color: PALETTE.raiderBanner,
+      roughness: 0.68,
+      flatShading: true,
+    });
+    const armorMat = new THREE.MeshStandardMaterial({
+      color: PALETTE.raiderWood,
+      roughness: 0.85,
+      flatShading: true,
+    });
+
+    const torso = new THREE.Mesh(new THREE.DodecahedronGeometry(0.65, 0), bodyMat);
+    torso.scale.set(1.1, 1.25, 1.0);
+    torso.position.y = 1.0;
+    torso.castShadow = true;
+    group.add(torso);
+
+    for (const side of [-1, 1]) {
+      const horn = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.6, 4), armorMat);
+      horn.position.set(side * 0.34, 1.65, 0.18);
+      horn.rotation.z = -side * 0.35;
+      horn.castShadow = true;
+      group.add(horn);
+    }
+
+    return {
+      group,
+      flashMaterials: [
+        { mat: bodyMat, baseEmissive: 0x000000, baseIntensity: 0 },
+        { mat: armorMat, baseEmissive: 0x000000, baseIntensity: 0 },
+      ],
+    };
+  }
+
+  function createAlphaBossMesh() {
+    const group = new THREE.Group();
+    const bodyMat = new THREE.MeshStandardMaterial({
+      color: PALETTE.alphaBody,
+      roughness: 0.7,
+      flatShading: true,
+    });
+    const armorMat = new THREE.MeshStandardMaterial({
+      color: PALETTE.alphaArmor,
+      roughness: 0.82,
+      flatShading: true,
+    });
+    const eyeMat = new THREE.MeshStandardMaterial({
+      color: PALETTE.alphaEye,
+      emissive: PALETTE.alphaEye,
+      emissiveIntensity: 0.95,
+      flatShading: true,
+    });
+
+    const torso = new THREE.Mesh(new THREE.DodecahedronGeometry(1.45, 0), bodyMat);
+    torso.scale.set(1.15, 0.95, 1.45);
+    torso.position.y = 1.65;
+    torso.castShadow = true;
+    torso.receiveShadow = true;
+    group.add(torso);
+
+    const head = new THREE.Mesh(new THREE.ConeGeometry(0.85, 1.6, 5), armorMat);
+    head.rotation.x = Math.PI / 2 + 0.15;
+    head.position.set(0, 1.85, 1.85);
+    head.castShadow = true;
+    group.add(head);
+
+    for (const side of [-1, 1]) {
+      const eye = new THREE.Mesh(new THREE.IcosahedronGeometry(0.18, 0), eyeMat);
+      eye.position.set(side * 0.45, 2.05, 1.65);
+      group.add(eye);
+    }
+
+    for (let i = 0; i < 4; i++) {
+      const spine = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.95, 4), armorMat);
+      spine.position.set(0, 2.65 - i * 0.1, 0.7 - i * 0.68);
+      spine.rotation.x = -0.35;
+      spine.castShadow = true;
+      group.add(spine);
+    }
+
+    return {
+      group,
+      flashMaterials: [
+        { mat: bodyMat, baseEmissive: 0x000000, baseIntensity: 0 },
+        { mat: armorMat, baseEmissive: 0x000000, baseIntensity: 0 },
+      ],
+    };
+  }
+
+  buildMerchantOutpost();
+  const artifactChest = buildRaiderOutpost();
+
   const tmpDir = new THREE.Vector3();
   const activeBeams = [];
   const broodDrones = [];
+
+  // Spawn Merchant NPCs, Raider Guards, and 1 Alpha Mini-Boss into enemies list
+  for (let i = 0; i < 2; i++) {
+    const { group, flashMaterials } = createMerchantMesh();
+    const ox = MERCHANT_CAMP_POS.x + (i === 0 ? -2.2 : 2.2);
+    const oz = MERCHANT_CAMP_POS.z + 1.8;
+    group.position.set(ox, getTerrainHeight(ox, oz), oz);
+    scene.add(group);
+    enemies.push({
+      kind: 'merchant',
+      faction: 'merchant',
+      maxHp: 60,
+      hp: 60,
+      patrolSpeed: 1.5,
+      chaseSpeed: 6.2,
+      detectRadius: 16,
+      hitRadius: 1.4,
+      damage: 14,
+      loot: [
+        { type: 'basic', amount: 5, heal: 0 },
+        { type: 'chitin', amount: 4, heal: 0 },
+        { type: 'predator', amount: 4, heal: 0 },
+      ],
+      respawnDelay: 18,
+      homePos: new THREE.Vector2(ox, oz),
+      group,
+      flashMaterials,
+      active: true,
+      respawnTimer: 0,
+      flashTimer: 0,
+      hitInvulnTimer: 0,
+      attackCooldown: 0,
+      knockbackVel: new THREE.Vector3(),
+      waypoint: new THREE.Vector2(ox, oz),
+      animPhase: rng() * Math.PI * 2,
+    });
+  }
+
+  for (let i = 0; i < 3; i++) {
+    const { group, flashMaterials } = createRaiderMesh();
+    const a = (i / 3) * Math.PI * 2;
+    const rx = RAIDER_CAMP_POS.x + Math.cos(a) * 3.5;
+    const rz = RAIDER_CAMP_POS.z + Math.sin(a) * 3.5;
+    group.position.set(rx, getTerrainHeight(rx, rz), rz);
+    scene.add(group);
+    enemies.push({
+      kind: 'raider',
+      faction: 'raider',
+      maxHp: 85,
+      hp: 85,
+      patrolSpeed: 3.0,
+      chaseSpeed: 7.4,
+      detectRadius: 19,
+      hitRadius: 1.65,
+      damage: 20,
+      loot: [
+        { type: 'chitin', amount: 3, heal: 0 },
+        { type: 'predator', amount: 3, heal: 0 },
+      ],
+      respawnDelay: 18,
+      homePos: new THREE.Vector2(RAIDER_CAMP_POS.x, RAIDER_CAMP_POS.z),
+      group,
+      flashMaterials,
+      active: true,
+      respawnTimer: 0,
+      flashTimer: 0,
+      hitInvulnTimer: 0,
+      attackCooldown: 0,
+      knockbackVel: new THREE.Vector3(),
+      waypoint: new THREE.Vector2(rx, rz),
+      animPhase: rng() * Math.PI * 2,
+    });
+  }
+
+  // 1 Alpha Mini-Boss roaming far outer rim
+  {
+    const { group, flashMaterials } = createAlphaBossMesh();
+    const bx = -12;
+    const bz = 52;
+    group.position.set(bx, getTerrainHeight(bx, bz), bz);
+    scene.add(group);
+    enemies.push({
+      kind: 'boss',
+      faction: 'boss',
+      maxHp: 220,
+      hp: 220,
+      patrolSpeed: 3.4,
+      chaseSpeed: 6.4,
+      detectRadius: 24,
+      hitRadius: 2.5,
+      damage: 26,
+      loot: [
+        { type: 'basic', amount: 8, heal: 50 },
+        { type: 'chitin', amount: 6, heal: 0 },
+        { type: 'predator', amount: 8, heal: 0 },
+      ],
+      respawnDelay: 35,
+      group,
+      flashMaterials,
+      active: true,
+      respawnTimer: 0,
+      flashTimer: 0,
+      hitInvulnTimer: 0,
+      attackCooldown: 0,
+      knockbackVel: new THREE.Vector3(),
+      waypoint: new THREE.Vector2(28, -44),
+      animPhase: 0,
+    });
+  }
+
+  let reputationCallback = null;
 
   function damageEnemy(enemy, damage, knockDir, knockForce, onCollectDna) {
     if (!enemy.active) return false;
@@ -620,12 +1003,26 @@ function createEcosystem(scene, rng) {
     enemy.flashTimer = 0.14;
     enemy.knockbackVel.copy(knockDir).multiplyScalar(knockForce);
 
+    if (enemy.faction === 'merchant' && reputationCallback) {
+      reputationCallback('attack_merchant');
+    }
+
     if (enemy.hp <= 0) {
       enemy.active = false;
       enemy.group.visible = false;
       enemy.respawnTimer = enemy.respawnDelay;
       if (onCollectDna) {
-        onCollectDna({ type: enemy.dnaType, amount: enemy.dnaAmount, heal: 0 });
+        if (enemy.loot) {
+          for (let l = 0; l < enemy.loot.length; l++) {
+            onCollectDna(enemy.loot[l]);
+          }
+        } else {
+          onCollectDna({ type: enemy.dnaType, amount: enemy.dnaAmount, heal: 0 });
+        }
+      }
+      if (reputationCallback) {
+        if (enemy.faction === 'raider') reputationCallback('kill_raider');
+        else if (enemy.faction === 'boss') reputationCallback('kill_boss');
       }
       return true;
     }
@@ -711,9 +1108,15 @@ function createEcosystem(scene, rng) {
     }
   }
 
+  function isNearMerchantCamp(pos) {
+    if (!pos) return false;
+    return Math.hypot(pos.x - MERCHANT_CAMP_POS.x, pos.z - MERCHANT_CAMP_POS.z) < 8.5;
+  }
+
   return {
     triggerPlasmaBeam,
     summonBrood,
+    isNearMerchantCamp,
     update(elapsed, delta, playerContext) {
       // Update active plasma beam visuals
       for (let i = activeBeams.length - 1; i >= 0; i--) {
@@ -735,10 +1138,38 @@ function createEcosystem(scene, rng) {
         isAttacking,
         attackDamage,
         isInvulnerable,
+        isOutlaw,
         onCollectDna,
         onPlayerHit,
         onPlayerHitEnemy,
+        onReputationEvent,
       } = playerContext;
+      reputationCallback = onReputationEvent || null;
+
+      // 0. Update Raider Artifact / Rare DNA Chest
+      if (!artifactChest.active) {
+        artifactChest.respawnTimer -= delta;
+        if (artifactChest.respawnTimer <= 0) {
+          artifactChest.active = true;
+          artifactChest.group.visible = true;
+        }
+      } else {
+        artifactChest.core.rotation.y += delta * 2.0;
+        artifactChest.core.position.y = 1.25 + Math.sin(elapsed * 3.0) * 0.12;
+        const chestDist = Math.hypot(
+          playerPos.x - artifactChest.worldPos.x,
+          playerPos.z - artifactChest.worldPos.z
+        );
+        if (chestDist < 2.4) {
+          artifactChest.active = false;
+          artifactChest.group.visible = false;
+          artifactChest.respawnTimer = 25;
+          onCollectDna({ type: 'basic', amount: 5, heal: 20 });
+          onCollectDna({ type: 'chitin', amount: 4, heal: 0 });
+          onCollectDna({ type: 'predator', amount: 5, heal: 0 });
+          if (reputationCallback) reputationCallback('loot_artifact');
+        }
+      }
 
       // Update allied Bio-Hive Brood Drones
       for (let i = broodDrones.length - 1; i >= 0; i--) {
@@ -830,8 +1261,16 @@ function createEcosystem(scene, rng) {
         if (!enemy.active) {
           enemy.respawnTimer -= delta;
           if (enemy.respawnTimer <= 0) {
-            const { x, z } = pickSpawnPoint(rng, playerPos, 18);
-            enemy.group.position.set(x, getTerrainHeight(x, z), z);
+            if (enemy.homePos) {
+              enemy.group.position.set(
+                enemy.homePos.x,
+                getTerrainHeight(enemy.homePos.x, enemy.homePos.y),
+                enemy.homePos.y
+              );
+            } else {
+              const { x, z } = pickSpawnPoint(rng, playerPos, 18);
+              enemy.group.position.set(x, getTerrainHeight(x, z), z);
+            }
             enemy.hp = enemy.maxHp;
             enemy.knockbackVel.set(0, 0, 0);
             enemy.flashTimer = 0;
@@ -867,15 +1306,24 @@ function createEcosystem(scene, rng) {
         const dz = playerPos.z - pos.z;
         const distToPlayer = Math.hypot(dx, dz);
 
-        // AI steering: chase if within detectRadius, else patrol
+        // AI steering: peaceful merchants stay near camp unless player is Outlaw
         let moveX = 0;
         let moveZ = 0;
         let moveSpeed = enemy.patrolSpeed;
+        const isHostile = enemy.faction !== 'merchant' || Boolean(isOutlaw);
 
-        if (distToPlayer < enemy.detectRadius && distToPlayer > 0.01) {
+        if (isHostile && distToPlayer < enemy.detectRadius && distToPlayer > 0.01) {
           moveX = dx / distToPlayer;
           moveZ = dz / distToPlayer;
           moveSpeed = enemy.chaseSpeed;
+        } else if (enemy.homePos) {
+          const hdx = enemy.homePos.x - pos.x;
+          const hdz = enemy.homePos.y - pos.z;
+          const hDist = Math.hypot(hdx, hdz);
+          if (hDist > 2.5) {
+            moveX = hdx / hDist;
+            moveZ = hdz / hDist;
+          }
         } else {
           const wdx = enemy.waypoint.x - pos.x;
           const wdz = enemy.waypoint.y - pos.z;
@@ -923,6 +1371,7 @@ function createEcosystem(scene, rng) {
             onPlayerHitEnemy(attackDamage);
           }
         } else if (
+          isHostile &&
           !isInvulnerable &&
           enemy.attackCooldown <= 0 &&
           updatedDist < enemy.hitRadius + 0.7

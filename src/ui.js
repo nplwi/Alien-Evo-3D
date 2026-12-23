@@ -360,3 +360,120 @@ export function createGameMenuUI({
     showGameOver,
   };
 }
+
+/**
+ * Manages the Merchant Colony trade modal ([G]) for Biomass Core & Crystal Shard.
+ */
+export function createTradeUI({ playerState, onHudUpdate, onTradeComplete, onSave }) {
+  const modal = document.getElementById('trade-modal');
+  const grid = document.getElementById('trade-grid');
+  const feedbackEl = document.getElementById('trade-feedback');
+  const closeBtn = document.getElementById('btn-trade-close');
+
+  let open = false;
+  let feedbackTimeout = null;
+
+  const TRADES = [
+    {
+      id: 'biomass_core',
+      name: 'Biomass Core',
+      tag: 'PEMULIHAN & KITIN',
+      effect: 'Pulihkan +45 HP dan dapatkan +2 DNA Kitin.',
+      cost: { basic: 3, chitin: 0, predator: 0 },
+      apply() {
+        playerState.hp = Math.min(playerState.maxHp, playerState.hp + 45);
+        playerState.dna.chitin += 2;
+      },
+    },
+    {
+      id: 'crystal_shard',
+      name: 'Crystal Shard',
+      tag: 'ENERGI PREDATOR',
+      effect: 'Dapatkan +2 DNA Predator dan +1 DNA Dasar.',
+      cost: { basic: 0, chitin: 3, predator: 0 },
+      apply() {
+        playerState.dna.predator += 2;
+        playerState.dna.basic += 1;
+      },
+    },
+  ];
+
+  function showFeedback(text) {
+    if (!feedbackEl) return;
+    feedbackEl.textContent = text;
+    feedbackEl.classList.add('is-visible');
+    if (feedbackTimeout) clearTimeout(feedbackTimeout);
+    feedbackTimeout = setTimeout(() => {
+      feedbackEl.classList.remove('is-visible');
+    }, 1500);
+  }
+
+  function refresh() {
+    if (!grid) return;
+    grid.innerHTML = '';
+
+    for (const item of TRADES) {
+      const canAfford =
+        playerState.dna.basic >= item.cost.basic &&
+        playerState.dna.chitin >= item.cost.chitin;
+
+      const costText =
+        item.cost.basic > 0
+          ? `<span class="cost-chip dna-basic">${item.cost.basic} DASAR</span>`
+          : `<span class="cost-chip dna-chitin">${item.cost.chitin} KITIN</span>`;
+
+      const card = document.createElement('div');
+      card.className = 'evo-card';
+      card.innerHTML = `
+        <div class="evo-card-top">
+          <span class="evo-slot">${item.tag}</span>
+          <span class="evo-level">BARTER</span>
+        </div>
+        <h3 class="evo-name">${item.name}</h3>
+        <p class="evo-effect">${item.effect}</p>
+        <div class="evo-cost">${costText}</div>
+      `;
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'evo-btn';
+      btn.textContent = canAfford ? `TUKAR ${item.name.toUpperCase()}` : 'DNA KURANG';
+      btn.disabled = !canAfford;
+      btn.addEventListener('click', () => {
+        if (
+          playerState.dna.basic < item.cost.basic ||
+          playerState.dna.chitin < item.cost.chitin
+        ) {
+          return;
+        }
+        playerState.dna.basic -= item.cost.basic;
+        playerState.dna.chitin -= item.cost.chitin;
+        item.apply();
+        if (onTradeComplete) onTradeComplete(item.name);
+        onHudUpdate();
+        if (onSave) onSave();
+        refresh();
+        showFeedback(`BARTER BERHASIL: ${item.name.toUpperCase()}`);
+      });
+
+      card.appendChild(btn);
+      grid.appendChild(card);
+    }
+  }
+
+  function setOpen(nextOpen) {
+    open = nextOpen;
+    if (modal) modal.hidden = !open;
+    if (open) refresh();
+  }
+
+  if (closeBtn) closeBtn.addEventListener('click', () => setOpen(false));
+
+  return {
+    isOpen: () => open,
+    open: () => setOpen(true),
+    close: () => setOpen(false),
+    toggle: () => setOpen(!open),
+    refresh,
+  };
+}

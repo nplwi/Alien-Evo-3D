@@ -720,3 +720,40 @@ canvas {
   border-color: #a8c454;
   background-color: #242e1b;
 }
+
+.lifepath-badge {
+  color: #c9b48e;
+}
+
+.lifepath-badge.is-hunter {
+  color: #e86a38;
+}
+
+.lifepath-badge.is-outlaw {
+  color: #d45d3b;
+}
+
+.lifepath-badge.is-protector {
+  color: #a8c454;
+}
+
+.interact-prompt {
+  position: fixed;
+  bottom: 64px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 14;
+  background-color: #18130f;
+  border: 2px solid #d9b84a;
+  box-shadow: 4px 4px 0 #0b0806;
+  padding: 8px 14px;
+  color: #f3e8d2;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  pointer-events: none;
+}
+
+.interact-prompt[hidden] {
+  display: none;
+}
