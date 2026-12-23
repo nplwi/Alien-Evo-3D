@@ -1,4 +1,6 @@
 import { MUTATION_DEFS, EVOLUTION_PATHS, getMutationCost } from './creature.js';
+import { GALAXY_PLANETS, CIV_LABELS } from './galaxy.js';
+import { generatePlanetSpecies } from './speciesGenerator.js';
 
 /**
  * Creates and manages the Cocoon / Evolution modal UI (Stage 1 & Stage 2 branching).
@@ -723,5 +725,119 @@ export function createContextualUI({
     isOpen: () => open,
     open: (target) => setOpen(true, target),
     close: () => setOpen(false),
+  };
+}
+
+/**
+ * Manages the Galaxy Map modal ([M]) showing 14 planets, danger, civilization, species, and ownership.
+ */
+export function createGalaxyUI({
+  getCurrentPlanetIndex,
+  getPlanetStatuses,
+  getDiscoveredMap,
+  canAlly,
+  onTravelToPlanet,
+  onAllyPlanet,
+}) {
+  const modal = document.getElementById('galaxy-modal');
+  const summaryEl = document.getElementById('galaxy-summary');
+  const grid = document.getElementById('galaxy-grid');
+  const openBtn = document.getElementById('btn-galaxy');
+  const closeBtn = document.getElementById('btn-galaxy-close');
+
+  let open = false;
+
+  function refresh() {
+    if (!grid) return;
+    const currentIdx = getCurrentPlanetIndex();
+    const statuses = getPlanetStatuses();
+    const discovered = getDiscoveredMap();
+    grid.innerHTML = '';
+
+    let conqueredCount = 0;
+    let alliedCount = 0;
+    for (const p of GALAXY_PLANETS) {
+      const st = statuses[p.id] || p.defaultStatus;
+      if (st === 'Dikuasai') conqueredCount++;
+      if (st === 'Sekutu') alliedCount++;
+    }
+
+    if (summaryEl) {
+      summaryEl.textContent = `PLANET SAAT INI: ${GALAXY_PLANETS[currentIdx].name.toUpperCase()} · DIKUASAI: ${conqueredCount} · SEKUTU: ${alliedCount}`;
+    }
+
+    for (const planet of GALAXY_PLANETS) {
+      const isCurrent = planet.index === currentIdx;
+      const status = statuses[planet.id] || planet.defaultStatus;
+      const catalog = generatePlanetSpecies(planet.seed, planet.palette, 28);
+      let foundSpecies = 0;
+      for (const sp of catalog) {
+        if (discovered[sp.id]) foundSpecies++;
+      }
+
+      const dangerStars = '★'.repeat(planet.danger) + '☆'.repeat(5 - planet.danger);
+      const card = document.createElement('div');
+      card.className = 'evo-card';
+      if (isCurrent) card.classList.add('is-chosen');
+
+      card.innerHTML = `
+        <div class="evo-card-top">
+          <span class="evo-slot">${CIV_LABELS[planet.civilization]}</span>
+          <span class="evo-level">STATUS: ${status.toUpperCase()}</span>
+        </div>
+        <h3 class="evo-name">${planet.name}</h3>
+        <p class="evo-effect">
+          Bahaya: ${dangerStars} · Gravitasi: ${planet.gravity.toFixed(2)}G<br/>
+          Spesies Ditemukan: ${foundSpecies} / ${catalog.length}
+        </p>
+      `;
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'evo-btn';
+      btn.textContent = isCurrent ? 'SEDANG BERADA DI SINI' : `TERBANG KE ${planet.name.toUpperCase()}`;
+      btn.disabled = isCurrent;
+      btn.addEventListener('click', () => {
+        setOpen(false);
+        if (onTravelToPlanet) onTravelToPlanet(planet.index);
+      });
+      card.appendChild(btn);
+
+      if (
+        (planet.civilization === 'tribal' || planet.civilization === 'cyber') &&
+        status === 'Berdaulat' &&
+        canAlly()
+      ) {
+        const allyBtn = document.createElement('button');
+        allyBtn.type = 'button';
+        allyBtn.className = 'evo-btn';
+        allyBtn.textContent = 'JADIKAN SEKUTU';
+        allyBtn.addEventListener('click', () => {
+          if (onAllyPlanet) onAllyPlanet(planet.id);
+          refresh();
+        });
+        card.appendChild(allyBtn);
+      }
+
+      grid.appendChild(card);
+    }
+  }
+
+  function setOpen(nextOpen) {
+    open = nextOpen;
+    if (modal) modal.hidden = !open;
+    if (openBtn) openBtn.setAttribute('aria-expanded', String(open));
+    if (open) refresh();
+  }
+
+  if (openBtn) openBtn.addEventListener('click', () => setOpen(!open));
+  if (closeBtn) closeBtn.addEventListener('click', () => setOpen(false));
+
+  return {
+    isOpen: () => open,
+    open: () => setOpen(true),
+    close: () => setOpen(false),
+    toggle: () => setOpen(!open),
+    refresh,
   };
 }

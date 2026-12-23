@@ -831,6 +831,19 @@ canvas {
   background-color: #2f251d;
 }
 
+.galaxy-toggle {
+  background-color: #1a242b;
+  border-color: #76c7c0;
+}
+
+.galaxy-toggle:hover {
+  background-color: #23333d;
+}
+
+.galaxy-dialog {
+  width: min(920px, 100%);
+}
+
 .evo-card.is-undiscovered {
   opacity: 0.68;
   border-style: dashed;

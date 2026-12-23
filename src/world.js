@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { generatePlanetSpecies, buildSpeciesMesh } from './speciesGenerator.js';
+import { GALAXY_PLANETS } from './galaxy.js';
 
 const PALETTE = {
   atmosphere: 0x3d2b22,
@@ -37,57 +38,6 @@ const ARENA_SPAWN_RADIUS = 58;
 const MERCHANT_CAMP_POS = new THREE.Vector3(-44, 0, -26);
 const RAIDER_CAMP_POS = new THREE.Vector3(46, 0, 24);
 const WARP_GATE_POS = new THREE.Vector3(0, 0, -50);
-
-export const BIOMES = [
-  {
-    id: 'ochre_dusk',
-    name: 'Planet Senja Okre',
-    atmosphere: 0x3d2b22,
-    skyLight: 0xe6a87c,
-    groundBounce: 0x263022,
-    sunLight: 0xffcf99,
-    ochre: 0x6e4e37,
-    moss: 0x3a4930,
-    terracotta: 0x845239,
-    capGlow: 0x7c8a32,
-  },
-  {
-    id: 'crystal_ice',
-    name: 'Planet Es Kristal',
-    atmosphere: 0x1d2b36,
-    skyLight: 0xa6d2e6,
-    groundBounce: 0x1b2b34,
-    sunLight: 0xdff2ff,
-    ochre: 0x4b6a7d,
-    moss: 0x2d4a59,
-    terracotta: 0x82a7ba,
-    capGlow: 0x5ec4d4,
-  },
-  {
-    id: 'acid_swamp',
-    name: 'Planet Rawa Asam',
-    atmosphere: 0x1c2617,
-    skyLight: 0xb0c96b,
-    groundBounce: 0x192413,
-    sunLight: 0xdbe890,
-    ochre: 0x495927,
-    moss: 0x293b1a,
-    terracotta: 0x7d7a2b,
-    capGlow: 0xa6cc33,
-  },
-  {
-    id: 'ash_desert',
-    name: 'Planet Gurun Abu',
-    atmosphere: 0x241d1d,
-    skyLight: 0xd98c6c,
-    groundBounce: 0x1c1718,
-    sunLight: 0xffb38a,
-    ochre: 0x4a4242,
-    moss: 0x302b2c,
-    terracotta: 0x8a432b,
-    capGlow: 0xe86a38,
-  },
-];
 
 /**
  * Deterministic seeded PRNG (Mulberry32) for reproducible world generation.
@@ -392,22 +342,23 @@ export function createWorld(scene) {
   // Warp Gate / Ark Organik at northern edge
   const warpGate = buildWarpGate(scene);
 
-  function applyBiome(biomeIndex) {
-    const biome = BIOMES[biomeIndex % BIOMES.length];
-    scene.background.setHex(biome.atmosphere);
-    scene.fog.color.setHex(biome.atmosphere);
-    hemiLight.color.setHex(biome.skyLight);
-    hemiLight.groundColor.setHex(biome.groundBounce);
-    dirLight.color.setHex(biome.sunLight);
-    capMat.emissive.setHex(biome.capGlow);
-    spireMat.color.setHex(biome.terracotta);
+  function applyPlanet(planetIndex) {
+    const planet = GALAXY_PLANETS[planetIndex % GALAXY_PLANETS.length];
+    const pal = planet.palette;
+    scene.background.setHex(pal.atmosphere);
+    scene.fog.color.setHex(pal.atmosphere);
+    hemiLight.color.setHex(pal.skyLight);
+    hemiLight.groundColor.setHex(pal.groundBounce);
+    dirLight.color.setHex(pal.sunLight);
+    capMat.emissive.setHex(pal.capGlow);
+    spireMat.color.setHex(pal.terracotta);
 
-    // Recolor terrain vertex colors for the new biome
+    // Recolor terrain vertex colors for the planet
     const positions = terrain.geometry.attributes.position;
     const colors = terrain.geometry.attributes.color;
-    const ochreC = new THREE.Color(biome.ochre);
-    const mossC = new THREE.Color(biome.moss);
-    const terraC = new THREE.Color(biome.terracotta);
+    const ochreC = new THREE.Color(pal.ochre);
+    const mossC = new THREE.Color(pal.moss);
+    const terraC = new THREE.Color(pal.terracotta);
     const tmpC = new THREE.Color();
 
     for (let i = 0; i < positions.count; i++) {
@@ -421,10 +372,12 @@ export function createWorld(scene) {
     }
     colors.needsUpdate = true;
 
-    ecosystem.setBiomeCatalog(biomeIndex, biome);
-    ecosystem.setTierMultiplier(1 + biomeIndex * 0.45);
-    return biome;
+    ecosystem.setPlanet(planet);
+    return planet;
   }
+
+  // Initialize default planet 0
+  applyPlanet(0);
 
   return {
     update(elapsed, delta, playerContext) {
@@ -446,7 +399,7 @@ export function createWorld(scene) {
       if (!pos) return false;
       return Math.hypot(pos.x - WARP_GATE_POS.x, pos.z - WARP_GATE_POS.z) < 7.5;
     },
-    applyBiome,
+    applyPlanet,
     getSpeciesCatalog: ecosystem.getSpeciesCatalog,
   };
 }
@@ -828,6 +781,7 @@ function createEcosystem(scene, rng) {
     camp.add(campLight);
 
     scene.add(camp);
+    return camp;
   }
 
   function buildRaiderOutpost() {
@@ -893,12 +847,45 @@ function createEcosystem(scene, rng) {
     scene.add(camp);
 
     return {
+      camp,
       group: chestGroup,
       core,
       worldPos: new THREE.Vector3(cx, getTerrainHeight(cx, cz), cz),
       active: true,
       respawnTimer: 0,
     };
+  }
+
+  function buildCyberOutpost() {
+    const outpost = new THREE.Group();
+    const ox = -24;
+    const oz = 38;
+    outpost.position.set(ox, getTerrainHeight(ox, oz), oz);
+
+    const metalMat = new THREE.MeshStandardMaterial({
+      color: 0x5c6670,
+      metalness: 0.72,
+      roughness: 0.3,
+      flatShading: true,
+    });
+    const coreMat = new THREE.MeshStandardMaterial({
+      color: 0x76c7c0,
+      emissive: 0x76c7c0,
+      emissiveIntensity: 0.85,
+      flatShading: true,
+    });
+
+    const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 1.5, 7.5, 6), metalMat);
+    spire.position.y = 3.6;
+    spire.castShadow = true;
+    outpost.add(spire);
+
+    const beacon = new THREE.Mesh(new THREE.OctahedronGeometry(0.85, 0), coreMat);
+    beacon.position.y = 8.2;
+    outpost.add(beacon);
+
+    scene.add(outpost);
+    return outpost;
   }
 
   function createMerchantMesh() {
@@ -1030,8 +1017,9 @@ function createEcosystem(scene, rng) {
     };
   }
 
-  buildMerchantOutpost();
+  const merchantCampGroup = buildMerchantOutpost();
   const artifactChest = buildRaiderOutpost();
+  const cyberOutpostGroup = buildCyberOutpost();
 
   const tmpDir = new THREE.Vector3();
   const activeBeams = [];
@@ -1151,7 +1139,11 @@ function createEcosystem(scene, rng) {
   let reputationCallback = null;
   let discoverCallback = null;
   let tierMultiplier = 1;
-  let speciesCatalog = generatePlanetSpecies(1000, BIOMES[0], 28);
+  let speciesCatalog = generatePlanetSpecies(
+    GALAXY_PLANETS[0].seed,
+    GALAXY_PLANETS[0].palette,
+    28
+  );
 
   function pickProceduralSpawnNear(centerPos) {
     const cx = centerPos ? centerPos.x : 0;
@@ -1220,14 +1212,46 @@ function createEcosystem(scene, rng) {
     enemies.push(slot);
   }
 
-  function setBiomeCatalog(biomeIndex, biome) {
-    speciesCatalog = generatePlanetSpecies(1000 + biomeIndex * 7919, biome, 28);
+  function setPlanet(planet) {
+    const showMerchant = planet.civilization === 'tribal' || planet.civilization === 'cyber';
+    const showRaider = planet.civilization === 'raider' || planet.civilization === 'cyber';
+    const showCyber = planet.civilization === 'cyber';
+
+    merchantCampGroup.visible = showMerchant;
+    artifactChest.camp.visible = showRaider;
+    artifactChest.active = showRaider;
+    cyberOutpostGroup.visible = showCyber;
+
+    speciesCatalog = generatePlanetSpecies(planet.seed, planet.palette, 28);
+    tierMultiplier = 1 + (planet.danger - 1) * 0.35;
+
     for (let i = 0; i < enemies.length; i++) {
       const e = enemies[i];
       if (e.kind === 'procedural') {
         const sp = speciesCatalog[Math.floor(rng() * speciesCatalog.length)];
         assignProceduralSpecies(e, sp, null);
+      } else if (e.faction === 'merchant') {
+        e.active = showMerchant;
+        e.group.visible = showMerchant;
+      } else if (e.faction === 'raider') {
+        e.active = showRaider;
+        e.group.visible = showRaider;
       }
+      if (!e.baseMaxHp) {
+        e.baseMaxHp = e.maxHp;
+        e.baseDamage = e.damage;
+      }
+      e.maxHp = Math.round(e.baseMaxHp * tierMultiplier);
+      e.hp = e.maxHp;
+      e.damage = Math.round(e.baseDamage * tierMultiplier);
+    }
+
+    // Bring squad followers with the player to the new planet
+    for (let i = 0; i < squad.length; i++) {
+      const angle = Math.PI + (i - (squad.length - 1) * 0.5) * 0.6;
+      const sx = Math.sin(angle) * 3.5;
+      const sz = Math.cos(angle) * 3.5;
+      squad[i].group.position.set(sx, getTerrainHeight(sx, sz), sz);
     }
   }
 
@@ -1470,7 +1494,7 @@ function createEcosystem(scene, rng) {
     recruitEnemy,
     getSquadStats,
     setTierMultiplier,
-    setBiomeCatalog,
+    setPlanet,
     getSpeciesCatalog: () => speciesCatalog,
     update(elapsed, delta, playerContext) {
       // Update active plasma beam visuals

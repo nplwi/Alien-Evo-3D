@@ -1,6 +1,7 @@
 import './style.css';
 import * as THREE from 'three';
-import { createWorld, getTerrainHeight, BIOMES } from './world.js';
+import { createWorld, getTerrainHeight } from './world.js';
+import { GALAXY_PLANETS } from './galaxy.js';
 import { createPlayer, lerpAngle, EVOLUTION_PATHS } from './creature.js';
 import { createBehaviorSystem, VECTOR_LABELS } from './behavior.js';
 import {
@@ -11,6 +12,7 @@ import {
   createWarpUI,
   createBestiaryUI,
   createContextualUI,
+  createGalaxyUI,
 } from './ui.js';
 
 const SAVE_KEY = 'alien-evo-3d-save-v1';
@@ -85,6 +87,7 @@ const playerState = {
   conqueredPlanets: 0,
   currentPlanetConquered: false,
   biomassCores: 0,
+  planetStatuses: {},
   dna: {
     basic: 0,
     chitin: 0,
@@ -144,6 +147,7 @@ function writeSave() {
       conqueredPlanets: playerState.conqueredPlanets,
       currentPlanetConquered: playerState.currentPlanetConquered,
       biomassCores: playerState.biomassCores,
+      planetStatuses: { ...playerState.planetStatuses },
       dna: { ...playerState.dna },
       mutations: { ...player.mutationLevels },
       evolutionPath: player.evolutionPath,
@@ -223,9 +227,9 @@ function updateHud() {
     }
   }
   if (biomeBadgeEl) {
-    const biome = BIOMES[playerState.biomeIndex % BIOMES.length];
-    const conqueredTag = playerState.currentPlanetConquered ? ' [DIKUASAI]' : '';
-    biomeBadgeEl.textContent = `${biome.name}${conqueredTag}`;
+    const planet = GALAXY_PLANETS[playerState.biomeIndex % GALAXY_PLANETS.length];
+    const st = playerState.planetStatuses[planet.id] || planet.defaultStatus;
+    biomeBadgeEl.textContent = `${planet.name} [${st.toUpperCase()}]`;
   }
   if (squadBadgeEl) {
     const sq = world.getSquadStats();
@@ -278,10 +282,39 @@ const tradeUI = createTradeUI({
   },
 });
 
+function travelToPlanet(nextIndex) {
+  playerState.biomeIndex = nextIndex % GALAXY_PLANETS.length;
+  const planet = world.applyPlanet(playerState.biomeIndex);
+  const st = playerState.planetStatuses[planet.id] || planet.defaultStatus;
+  playerState.currentPlanetConquered = st === 'Dikuasai';
+  resetPlayerPositionAndVelocity();
+  snapCameraToPlayer();
+  addBehavior('exploration', 16);
+  notifications.push(`MENDARAT DI ${planet.name.toUpperCase()}!`, 'chitin');
+  updateHud();
+  writeSave();
+}
+
 const bestiaryUI = createBestiaryUI({
   getCatalog: () => world.getSpeciesCatalog(),
   getDiscoveredMap: () => playerState.discoveredSpecies,
-  getBiomeName: () => BIOMES[playerState.biomeIndex % BIOMES.length].name,
+  getBiomeName: () => GALAXY_PLANETS[playerState.biomeIndex % GALAXY_PLANETS.length].name,
+});
+
+const galaxyUI = createGalaxyUI({
+  getCurrentPlanetIndex: () => playerState.biomeIndex,
+  getPlanetStatuses: () => playerState.planetStatuses,
+  getDiscoveredMap: () => playerState.discoveredSpecies,
+  canAlly: () => behavior.vectors.diplomacy >= 12 || behavior.vectors.commerce >= 12,
+  onTravelToPlanet: travelToPlanet,
+  onAllyPlanet: (planetId) => {
+    playerState.planetStatuses[planetId] = 'Sekutu';
+    addBehavior('diplomacy', 10);
+    addBehavior('leadership', 6);
+    notifications.push('ALIANSI PLANET TERBENTUK!', 'basic');
+    updateHud();
+    writeSave();
+  },
 });
 
 const contextUI = createContextualUI({
@@ -343,7 +376,9 @@ const contextUI = createContextualUI({
 
 const warpUI = createWarpUI({
   onConquerPlanet: () => {
-    if (playerState.currentPlanetConquered) return;
+    const planet = GALAXY_PLANETS[playerState.biomeIndex % GALAXY_PLANETS.length];
+    if (playerState.planetStatuses[planet.id] === 'Dikuasai') return;
+    playerState.planetStatuses[planet.id] = 'Dikuasai';
     playerState.currentPlanetConquered = true;
     playerState.conqueredPlanets += 1;
     world.summonBrood(player.group.position, 3, 25);
@@ -353,15 +388,7 @@ const warpUI = createWarpUI({
     writeSave();
   },
   onTravelNextBiome: () => {
-    playerState.biomeIndex = (playerState.biomeIndex + 1) % BIOMES.length;
-    playerState.currentPlanetConquered = false;
-    const biome = world.applyBiome(playerState.biomeIndex);
-    resetPlayerPositionAndVelocity();
-    snapCameraToPlayer();
-    addBehavior('exploration', 16);
-    notifications.push(`MENDARAT DI ${biome.name.toUpperCase()}!`, 'chitin');
-    updateHud();
-    writeSave();
+    travelToPlanet((playerState.biomeIndex + 1) % GALAXY_PLANETS.length);
   },
 });
 
@@ -419,6 +446,7 @@ function startNewRun(mode) {
   playerState.conqueredPlanets = 0;
   playerState.currentPlanetConquered = false;
   playerState.biomassCores = 0;
+  playerState.planetStatuses = {};
   playerState.dna.basic = 0;
   playerState.dna.chitin = 0;
   playerState.dna.predator = 0;
@@ -429,7 +457,7 @@ function startNewRun(mode) {
   playerState.signatureBonuses = { attack: 0, maxHp: 0, speed: 0 };
   behavior.setVectors({});
 
-  world.applyBiome(0);
+  world.applyPlanet(0);
   for (const key of Object.keys(player.mutationLevels)) {
     player.applyMutation(key, 0);
   }
@@ -446,6 +474,7 @@ function startNewRun(mode) {
   tradeUI.close();
   warpUI.close();
   bestiaryUI.close();
+  galaxyUI.close();
   menuUI.showGameplay();
   updateHud();
   writeSave();
@@ -463,6 +492,7 @@ function continueSavedRun() {
   playerState.conqueredPlanets = Number(saved.conqueredPlanets) || 0;
   playerState.currentPlanetConquered = Boolean(saved.currentPlanetConquered);
   playerState.biomassCores = Number(saved.biomassCores) || 0;
+  playerState.planetStatuses = { ...(saved.planetStatuses || {}) };
   playerState.dna.basic = Number(saved.dna.basic) || 0;
   playerState.dna.chitin = Number(saved.dna.chitin) || 0;
   playerState.dna.predator = Number(saved.dna.predator) || 0;
@@ -479,7 +509,7 @@ function continueSavedRun() {
   };
   behavior.setVectors(saved.behaviorVectors || {});
 
-  world.applyBiome(playerState.biomeIndex);
+  world.applyPlanet(playerState.biomeIndex);
   for (const key of Object.keys(player.mutationLevels)) {
     const lv = Number(saved.mutations[key]) || 0;
     player.applyMutation(key, lv);
@@ -497,6 +527,7 @@ function continueSavedRun() {
   tradeUI.close();
   warpUI.close();
   bestiaryUI.close();
+  galaxyUI.close();
   menuUI.showGameplay();
   updateHud();
 }
@@ -548,6 +579,7 @@ window.addEventListener('keydown', (event) => {
     warpUI.close();
     bestiaryUI.close();
     contextUI.close();
+    galaxyUI.close();
     evolutionUI.toggle();
     return;
   }
@@ -559,7 +591,20 @@ window.addEventListener('keydown', (event) => {
     tradeUI.close();
     warpUI.close();
     contextUI.close();
+    galaxyUI.close();
     bestiaryUI.toggle();
+    return;
+  }
+
+  if (event.code === 'KeyM' && !event.repeat) {
+    event.preventDefault();
+    keys.clear();
+    evolutionUI.close();
+    tradeUI.close();
+    warpUI.close();
+    bestiaryUI.close();
+    contextUI.close();
+    galaxyUI.toggle();
     return;
   }
 
@@ -604,9 +649,9 @@ window.addEventListener('keydown', (event) => {
     ) {
       event.preventDefault();
       keys.clear();
-      const biome = BIOMES[playerState.biomeIndex % BIOMES.length];
+      const planet = GALAXY_PLANETS[playerState.biomeIndex % GALAXY_PLANETS.length];
       warpUI.open({
-        biomeName: biome.name,
+        biomeName: planet.name,
         conqueredCount: playerState.conqueredPlanets,
         isCurrentConquered: playerState.currentPlanetConquered,
       });
@@ -620,7 +665,8 @@ window.addEventListener('keydown', (event) => {
       tradeUI.isOpen() ||
       warpUI.isOpen() ||
       bestiaryUI.isOpen() ||
-      contextUI.isOpen())
+      contextUI.isOpen() ||
+      galaxyUI.isOpen())
   ) {
     event.preventDefault();
     evolutionUI.close();
@@ -628,6 +674,7 @@ window.addEventListener('keydown', (event) => {
     warpUI.close();
     bestiaryUI.close();
     contextUI.close();
+    galaxyUI.close();
     return;
   }
 
@@ -636,7 +683,8 @@ window.addEventListener('keydown', (event) => {
     tradeUI.isOpen() ||
     warpUI.isOpen() ||
     bestiaryUI.isOpen() ||
-    contextUI.isOpen()
+    contextUI.isOpen() ||
+    galaxyUI.isOpen()
   ) {
     return;
   }
@@ -794,7 +842,8 @@ function updatePlayer(delta) {
   }
   jumpQueued = false;
 
-  verticalVelocity -= GRAVITY * delta;
+  const planet = GALAXY_PLANETS[playerState.biomeIndex % GALAXY_PLANETS.length];
+  verticalVelocity -= GRAVITY * planet.gravity * delta;
   player.group.position.y += verticalVelocity * delta;
 
   const groundY = getTerrainHeight(player.group.position.x, player.group.position.z);
@@ -917,6 +966,8 @@ function handlePlayerHit(damage, pushDir) {
     tradeUI.close();
     warpUI.close();
     bestiaryUI.close();
+    contextUI.close();
+    galaxyUI.close();
     keys.clear();
     if (playerState.mode === 'hardcore') {
       clearSave();
@@ -952,7 +1003,8 @@ function animate() {
     !tradeUI.isOpen() &&
     !warpUI.isOpen() &&
     !bestiaryUI.isOpen() &&
-    !contextUI.isOpen()
+    !contextUI.isOpen() &&
+    !galaxyUI.isOpen()
   ) {
     const { speedRatio, isDashing, isPouncing, hasInput } = updatePlayer(delta);
     player.update(elapsed, delta, {

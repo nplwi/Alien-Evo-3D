@@ -102,6 +102,9 @@
       <button id="btn-bestiary" class="cocoon-toggle bestiary-toggle" type="button" aria-expanded="false">
         [B] KATALOG SPESIES
       </button>
+      <button id="btn-galaxy" class="cocoon-toggle galaxy-toggle" type="button" aria-expanded="false">
+        [M] PETA GALAKSI
+      </button>
 
       <div id="behavior-panel" class="hud-panel hud-behavior">
         <div class="behavior-title">VEKTOR PERILAKU</div>
@@ -116,7 +119,8 @@
       <span>F: SKILL EVOLUSI</span>
       <span>E: KOKON</span>
       <span>B: KATALOG</span>
-      <span>G: DAGANG</span>
+      <span>M: GALAKSI</span>
+      <span>G: INTERAKSI</span>
       <span>H: GERBANG WARP</span>
     </div>
 
@@ -268,6 +272,22 @@
 
         <p id="context-desc" class="cocoon-stage2-note"></p>
         <div id="context-grid" class="cocoon-grid"></div>
+      </div>
+    </section>
+
+    <!-- Galaxy Map Modal ([M]) -->
+    <section id="galaxy-modal" class="cocoon-modal" role="dialog" aria-modal="true" aria-labelledby="galaxy-title" hidden>
+      <div class="cocoon-dialog galaxy-dialog">
+        <header class="cocoon-header">
+          <div>
+            <p class="cocoon-kicker">SEKTOR ANTARBINTANG // 14 PLANET</p>
+            <h2 id="galaxy-title" class="cocoon-title">PETA GALAKSI</h2>
+          </div>
+          <button id="btn-galaxy-close" class="cocoon-close" type="button">TUTUP [M]</button>
+        </header>
+
+        <p id="galaxy-summary" class="cocoon-stage2-note"></p>
+        <div id="galaxy-grid" class="cocoon-grid"></div>
       </div>
     </section>
 
