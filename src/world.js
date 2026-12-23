@@ -35,6 +35,58 @@ const PALETTE = {
 const ARENA_SPAWN_RADIUS = 58;
 const MERCHANT_CAMP_POS = new THREE.Vector3(-44, 0, -26);
 const RAIDER_CAMP_POS = new THREE.Vector3(46, 0, 24);
+const WARP_GATE_POS = new THREE.Vector3(0, 0, -50);
+
+export const BIOMES = [
+  {
+    id: 'ochre_dusk',
+    name: 'Planet Senja Okre',
+    atmosphere: 0x3d2b22,
+    skyLight: 0xe6a87c,
+    groundBounce: 0x263022,
+    sunLight: 0xffcf99,
+    ochre: 0x6e4e37,
+    moss: 0x3a4930,
+    terracotta: 0x845239,
+    capGlow: 0x7c8a32,
+  },
+  {
+    id: 'crystal_ice',
+    name: 'Planet Es Kristal',
+    atmosphere: 0x1d2b36,
+    skyLight: 0xa6d2e6,
+    groundBounce: 0x1b2b34,
+    sunLight: 0xdff2ff,
+    ochre: 0x4b6a7d,
+    moss: 0x2d4a59,
+    terracotta: 0x82a7ba,
+    capGlow: 0x5ec4d4,
+  },
+  {
+    id: 'acid_swamp',
+    name: 'Planet Rawa Asam',
+    atmosphere: 0x1c2617,
+    skyLight: 0xb0c96b,
+    groundBounce: 0x192413,
+    sunLight: 0xdbe890,
+    ochre: 0x495927,
+    moss: 0x293b1a,
+    terracotta: 0x7d7a2b,
+    capGlow: 0xa6cc33,
+  },
+  {
+    id: 'ash_desert',
+    name: 'Planet Gurun Abu',
+    atmosphere: 0x241d1d,
+    skyLight: 0xd98c6c,
+    groundBounce: 0x1c1718,
+    sunLight: 0xffb38a,
+    ochre: 0x4a4242,
+    moss: 0x302b2c,
+    terracotta: 0x8a432b,
+    capGlow: 0xe86a38,
+  },
+];
 
 /**
  * Deterministic seeded PRNG (Mulberry32) for reproducible world generation.
@@ -336,6 +388,42 @@ export function createWorld(scene) {
   // Ecosystem: 3 DNA sources, 2 Outposts (Merchant & Raider), & Alpha Mini-Boss
   const ecosystem = createEcosystem(scene, rng);
 
+  // Warp Gate / Ark Organik at northern edge
+  const warpGate = buildWarpGate(scene);
+
+  function applyBiome(biomeIndex) {
+    const biome = BIOMES[biomeIndex % BIOMES.length];
+    scene.background.setHex(biome.atmosphere);
+    scene.fog.color.setHex(biome.atmosphere);
+    hemiLight.color.setHex(biome.skyLight);
+    hemiLight.groundColor.setHex(biome.groundBounce);
+    dirLight.color.setHex(biome.sunLight);
+    capMat.emissive.setHex(biome.capGlow);
+    spireMat.color.setHex(biome.terracotta);
+
+    // Recolor terrain vertex colors for the new biome
+    const positions = terrain.geometry.attributes.position;
+    const colors = terrain.geometry.attributes.color;
+    const ochreC = new THREE.Color(biome.ochre);
+    const mossC = new THREE.Color(biome.moss);
+    const terraC = new THREE.Color(biome.terracotta);
+    const tmpC = new THREE.Color();
+
+    for (let i = 0; i < positions.count; i++) {
+      const x = positions.getX(i);
+      const y = positions.getY(i);
+      const z = positions.getZ(i);
+      const mossBlend = THREE.MathUtils.clamp(0.5 + 0.5 * Math.sin(x * 0.05 + z * 0.04), 0, 1);
+      const heightBlend = THREE.MathUtils.clamp((y - 0.8) / 5.5, 0, 1);
+      tmpC.copy(ochreC).lerp(mossC, mossBlend * 0.65).lerp(terraC, heightBlend * 0.7);
+      colors.setXYZ(i, tmpC.r, tmpC.g, tmpC.b);
+    }
+    colors.needsUpdate = true;
+
+    ecosystem.setTierMultiplier(1 + biomeIndex * 0.45);
+    return biome;
+  }
+
   return {
     update(elapsed, delta, playerContext) {
       for (let i = 0; i < swayProps.length; i++) {
@@ -343,11 +431,69 @@ export function createWorld(scene) {
         item.mesh.rotation.z =
           item.baseRotZ + Math.sin(elapsed * item.speed + item.phase) * 0.025;
       }
+      warpGate.update(elapsed, delta, playerContext ? playerContext.warpUnlocked : false);
       ecosystem.update(elapsed, delta, playerContext);
     },
     triggerPlasmaBeam: ecosystem.triggerPlasmaBeam,
     summonBrood: ecosystem.summonBrood,
     isNearMerchantCamp: ecosystem.isNearMerchantCamp,
+    isNearWarpGate(pos) {
+      if (!pos) return false;
+      return Math.hypot(pos.x - WARP_GATE_POS.x, pos.z - WARP_GATE_POS.z) < 7.5;
+    },
+    applyBiome,
+  };
+}
+
+function buildWarpGate(scene) {
+  const gate = new THREE.Group();
+  const gx = WARP_GATE_POS.x;
+  const gz = WARP_GATE_POS.z;
+  gate.position.set(gx, getTerrainHeight(gx, gz), gz);
+
+  const pillarMat = new THREE.MeshStandardMaterial({
+    color: PALETTE.rockDark,
+    roughness: 0.75,
+    flatShading: true,
+  });
+  const ringMat = new THREE.MeshStandardMaterial({
+    color: PALETTE.artifactGlow,
+    emissive: PALETTE.artifactGlow,
+    emissiveIntensity: 0.3,
+    roughness: 0.3,
+    flatShading: true,
+  });
+
+  for (const side of [-1, 1]) {
+    const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.95, 6.2, 6), pillarMat);
+    pillar.position.set(side * 2.8, 3.0, 0);
+    pillar.rotation.z = side * 0.14;
+    pillar.castShadow = true;
+    gate.add(pillar);
+  }
+
+  const arch = new THREE.Mesh(new THREE.TorusGeometry(2.6, 0.28, 5, 10, Math.PI), pillarMat);
+  arch.position.set(0, 4.4, 0);
+  arch.castShadow = true;
+  gate.add(arch);
+
+  const core = new THREE.Mesh(new THREE.OctahedronGeometry(1.15, 0), ringMat);
+  core.position.set(0, 3.4, 0);
+  gate.add(core);
+
+  const light = new THREE.PointLight(PALETTE.artifactGlow, 1.2, 18, 1.5);
+  light.position.set(0, 3.4, 0);
+  gate.add(light);
+
+  scene.add(gate);
+
+  return {
+    update(elapsed, delta, unlocked) {
+      core.rotation.y += delta * (unlocked ? 2.4 : 0.5);
+      core.rotation.x = Math.sin(elapsed * 1.4) * 0.25;
+      ringMat.emissiveIntensity = unlocked ? 1.15 + Math.sin(elapsed * 4) * 0.25 : 0.2;
+      light.intensity = unlocked ? 3.2 : 0.8;
+    },
   };
 }
 
@@ -995,6 +1141,24 @@ function createEcosystem(scene, rng) {
   }
 
   let reputationCallback = null;
+  let tierMultiplier = 1;
+
+  function setTierMultiplier(mult) {
+    tierMultiplier = mult;
+    for (let i = 0; i < enemies.length; i++) {
+      const e = enemies[i];
+      if (!e.baseMaxHp) {
+        e.baseMaxHp = e.maxHp;
+        e.baseDamage = e.damage;
+      }
+      e.maxHp = Math.round(e.baseMaxHp * tierMultiplier);
+      e.hp = e.maxHp;
+      e.damage = Math.round(e.baseDamage * tierMultiplier);
+      e.active = true;
+      e.group.visible = true;
+      e.respawnTimer = 0;
+    }
+  }
 
   function damageEnemy(enemy, damage, knockDir, knockForce, onCollectDna) {
     if (!enemy.active) return false;
@@ -1011,13 +1175,23 @@ function createEcosystem(scene, rng) {
       enemy.active = false;
       enemy.group.visible = false;
       enemy.respawnTimer = enemy.respawnDelay;
+      const dnaScale = tierMultiplier > 1 ? Math.ceil(tierMultiplier) : 1;
       if (onCollectDna) {
         if (enemy.loot) {
           for (let l = 0; l < enemy.loot.length; l++) {
-            onCollectDna(enemy.loot[l]);
+            const item = enemy.loot[l];
+            onCollectDna({
+              type: item.type,
+              amount: item.amount * dnaScale,
+              heal: item.heal,
+            });
           }
         } else {
-          onCollectDna({ type: enemy.dnaType, amount: enemy.dnaAmount, heal: 0 });
+          onCollectDna({
+            type: enemy.dnaType,
+            amount: enemy.dnaAmount * dnaScale,
+            heal: 0,
+          });
         }
       }
       if (reputationCallback) {
@@ -1117,6 +1291,7 @@ function createEcosystem(scene, rng) {
     triggerPlasmaBeam,
     summonBrood,
     isNearMerchantCamp,
+    setTierMultiplier,
     update(elapsed, delta, playerContext) {
       // Update active plasma beam visuals
       for (let i = activeBeams.length - 1; i >= 0; i--) {

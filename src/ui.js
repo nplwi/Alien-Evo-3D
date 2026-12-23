@@ -291,6 +291,7 @@ export function createGameMenuUI({
   onContinue,
   onStartNormal,
   onStartHardcore,
+  onResetSave,
   onRespawn,
   onRestartFromZero,
 }) {
@@ -299,6 +300,7 @@ export function createGameMenuUI({
   const hudControls = document.getElementById('hud-controls');
   const continueBtn = document.getElementById('btn-continue');
   const continueMeta = document.getElementById('continue-meta');
+  const resetSaveBtn = document.getElementById('btn-reset-save');
   const normalBtn = document.getElementById('btn-mode-normal');
   const hardcoreBtn = document.getElementById('btn-mode-hardcore');
   const respawnModal = document.getElementById('respawn-modal');
@@ -309,6 +311,7 @@ export function createGameMenuUI({
   if (continueBtn) continueBtn.addEventListener('click', onContinue);
   if (normalBtn) normalBtn.addEventListener('click', onStartNormal);
   if (hardcoreBtn) hardcoreBtn.addEventListener('click', onStartHardcore);
+  if (resetSaveBtn && onResetSave) resetSaveBtn.addEventListener('click', onResetSave);
   if (respawnBtn) respawnBtn.addEventListener('click', onRespawn);
   if (gameoverRestartBtn) gameoverRestartBtn.addEventListener('click', onRestartFromZero);
 
@@ -329,8 +332,10 @@ export function createGameMenuUI({
             : '';
         continueMeta.textContent = `${modeLabel}${pathLabel} · Mutasi Lv ${totalMut} · DNA (${savedData.dna.basic}/${savedData.dna.chitin}/${savedData.dna.predator})`;
         continueBtn.hidden = false;
+        if (resetSaveBtn) resetSaveBtn.hidden = false;
       } else {
         continueBtn.hidden = true;
+        if (resetSaveBtn) resetSaveBtn.hidden = true;
       }
     }
   }
@@ -475,5 +480,49 @@ export function createTradeUI({ playerState, onHudUpdate, onTradeComplete, onSav
     close: () => setOpen(false),
     toggle: () => setOpen(!open),
     refresh,
+  };
+}
+
+/**
+ * Manages the Warp Gate / Ark Organik modal ([H]) for conquering or traveling to a new biome.
+ */
+export function createWarpUI({ onConquerPlanet, onTravelNextBiome }) {
+  const modal = document.getElementById('warp-modal');
+  const noteEl = document.getElementById('warp-status-note');
+  const conquerBtn = document.getElementById('btn-conquer-planet');
+  const nextBiomeBtn = document.getElementById('btn-next-biome');
+  const closeBtn = document.getElementById('btn-warp-close');
+
+  let open = false;
+
+  function setOpen(nextOpen, context = {}) {
+    open = nextOpen;
+    if (modal) modal.hidden = !open;
+    if (open && noteEl && conquerBtn) {
+      const { biomeName, conqueredCount, isCurrentConquered } = context;
+      noteEl.textContent = `PLANET SAAT INI: ${biomeName || 'Planet Senja Okre'} · WILAYAH TAKLUKAN: ${conqueredCount || 0}`;
+      conquerBtn.disabled = Boolean(isCurrentConquered);
+      conquerBtn.textContent = isCurrentConquered ? 'SUDAH DITAKLUKKAN' : 'TAKLUKKAN PLANET';
+    }
+  }
+
+  if (closeBtn) closeBtn.addEventListener('click', () => setOpen(false));
+  if (conquerBtn) {
+    conquerBtn.addEventListener('click', () => {
+      if (onConquerPlanet) onConquerPlanet();
+      setOpen(false);
+    });
+  }
+  if (nextBiomeBtn) {
+    nextBiomeBtn.addEventListener('click', () => {
+      if (onTravelNextBiome) onTravelNextBiome();
+      setOpen(false);
+    });
+  }
+
+  return {
+    isOpen: () => open,
+    open: (ctx) => setOpen(true, ctx),
+    close: () => setOpen(false),
   };
 }

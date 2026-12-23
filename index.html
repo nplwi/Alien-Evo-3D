@@ -33,6 +33,11 @@
             <span class="menu-btn-title">MODE HARDCORE (PERMADEATH)</span>
             <span class="menu-btn-sub">1 nyawa. Kematian menghapus save secara permanen</span>
           </button>
+
+          <button id="btn-reset-save" class="menu-btn" type="button" hidden>
+            <span class="menu-btn-title">RESET / GANTI JALUR DARI AWAL</span>
+            <span class="menu-btn-sub">Hapus progres tersimpan untuk bereksperimen dari nol</span>
+          </button>
         </div>
       </div>
     </section>
@@ -55,6 +60,10 @@
         <div class="evo-title-row">
           <span class="evo-title-label">REPUTASI:</span>
           <span id="lifepath-badge" class="lifepath-badge">PENGEMBARA</span>
+        </div>
+        <div class="evo-title-row">
+          <span class="evo-title-label">PLANET:</span>
+          <span id="biome-badge" class="evo-title-badge">Planet Senja Okre</span>
         </div>
       </div>
 
@@ -93,13 +102,17 @@
       <span>SPACE: LOMPAT</span>
       <span>SHIFT: DASH SERANG</span>
       <span>F: SKILL EVOLUSI</span>
-      <span>E: KOKON EVOLUSI</span>
-      <span>G: DAGANG KOLONI</span>
+      <span>E: KOKON</span>
+      <span>G: DAGANG</span>
+      <span>H: GERBANG WARP</span>
     </div>
 
-    <!-- Proximity Trade Prompt -->
+    <!-- Proximity Prompts -->
     <div id="interact-prompt" class="interact-prompt" hidden>
       [G] BERDAGANG DENGAN KOLONI PEDAGANG
+    </div>
+    <div id="warp-prompt" class="interact-prompt" hidden>
+      [H] AKTIFKAN GERBANG WARP / ARK ORGANIK
     </div>
 
     <!-- Floating Event Notifications -->
@@ -170,6 +183,46 @@
         <button id="btn-gameover-restart" class="evo-btn state-btn state-btn-danger" type="button">
           MULAI BARU DARI NOL
         </button>
+      </div>
+    </section>
+
+    <!-- Warp Gate / Ark Organik Modal -->
+    <section id="warp-modal" class="cocoon-modal" role="dialog" aria-modal="true" aria-labelledby="warp-title" hidden>
+      <div class="cocoon-dialog">
+        <header class="cocoon-header">
+          <div>
+            <p class="cocoon-kicker">ARK ORGANIK // GERBANG WARP</p>
+            <h2 id="warp-title" class="cocoon-title">LANJUTKAN PERJALANAN</h2>
+          </div>
+          <button id="btn-warp-close" class="cocoon-close" type="button">TUTUP [H]</button>
+        </header>
+
+        <p id="warp-status-note" class="cocoon-stage2-note"></p>
+        <div class="cocoon-grid">
+          <div class="evo-card">
+            <div class="evo-card-top">
+              <span class="evo-slot">DOMINION</span>
+              <span class="evo-level">PERTAHANAN</span>
+            </div>
+            <h3 class="evo-name">Taklukkan Planet Ini</h3>
+            <p class="evo-effect">
+              Klaim planet ini sebagai wilayah kekuasaanmu dan panggil pengikut penjaga.
+            </p>
+            <button id="btn-conquer-planet" class="evo-btn" type="button">TAKLUKKAN PLANET</button>
+          </div>
+
+          <div class="evo-card">
+            <div class="evo-card-top">
+              <span class="evo-slot">EKSPEDISI ANTARBINTANG</span>
+              <span class="evo-level">BIOMA BARU</span>
+            </div>
+            <h3 class="evo-name">Terbang ke Planet Baru</h3>
+            <p class="evo-effect">
+              Masuki bioma baru dengan musuh lebih kuat &amp; DNA lebih besar. Wujud evolusi &amp; gelar tetap terbawa.
+            </p>
+            <button id="btn-next-biome" class="evo-btn" type="button">TERBANG KE BIOMA BARU</button>
+          </div>
+        </div>
       </div>
     </section>
 

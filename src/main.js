@@ -1,12 +1,13 @@
 import './style.css';
 import * as THREE from 'three';
-import { createWorld, getTerrainHeight } from './world.js';
+import { createWorld, getTerrainHeight, BIOMES } from './world.js';
 import { createPlayer, lerpAngle, EVOLUTION_PATHS } from './creature.js';
 import {
   createEvolutionUI,
   createGameMenuUI,
   createNotificationFeed,
   createTradeUI,
+  createWarpUI,
 } from './ui.js';
 
 const SAVE_KEY = 'alien-evo-3d-save-v1';
@@ -58,7 +59,9 @@ const hpTrackEl = document.querySelector('.hp-track');
 const modeBadgeEl = document.getElementById('mode-badge');
 const evoTitleBadgeEl = document.getElementById('evo-title-badge');
 const lifePathBadgeEl = document.getElementById('lifepath-badge');
+const biomeBadgeEl = document.getElementById('biome-badge');
 const interactPromptEl = document.getElementById('interact-prompt');
+const warpPromptEl = document.getElementById('warp-prompt');
 const skillPanelEl = document.getElementById('skill-panel');
 const skillNameEl = document.getElementById('skill-name');
 const skillStatusEl = document.getElementById('skill-status');
@@ -73,6 +76,10 @@ const playerState = {
   mode: 'normal',
   hp: BASE_MAX_HP,
   maxHp: BASE_MAX_HP,
+  biomeIndex: 0,
+  conqueredPlanets: 0,
+  currentPlanetConquered: false,
+  biomassCores: 0,
   dna: {
     basic: 0,
     chitin: 0,
@@ -84,6 +91,13 @@ const playerState = {
     colonyTrades: 0,
   },
 };
+
+function isWarpGateUnlocked() {
+  return (
+    Boolean(player.evolutionPath) &&
+    (playerState.biomassCores >= 1 || playerState.dna.predator >= 8)
+  );
+}
 
 function getLifePathStatus() {
   if (playerState.reputation.merchantAttacks > 0) {
@@ -117,6 +131,10 @@ function writeSave() {
   try {
     const payload = {
       mode: playerState.mode,
+      biomeIndex: playerState.biomeIndex,
+      conqueredPlanets: playerState.conqueredPlanets,
+      currentPlanetConquered: playerState.currentPlanetConquered,
+      biomassCores: playerState.biomassCores,
       dna: { ...playerState.dna },
       mutations: { ...player.mutationLevels },
       evolutionPath: player.evolutionPath,
@@ -172,6 +190,11 @@ function updateHud() {
     lifePathBadgeEl.className = 'lifepath-badge';
     if (life.cls) lifePathBadgeEl.classList.add(life.cls);
   }
+  if (biomeBadgeEl) {
+    const biome = BIOMES[playerState.biomeIndex % BIOMES.length];
+    const conqueredTag = playerState.currentPlanetConquered ? ' [DIKUASAI]' : '';
+    biomeBadgeEl.textContent = `${biome.name}${conqueredTag}`;
+  }
   if (skillPanelEl && skillNameEl) {
     skillPanelEl.hidden = !path;
     if (path) {
@@ -210,7 +233,32 @@ const tradeUI = createTradeUI({
   onSave: writeSave,
   onTradeComplete: (itemName) => {
     playerState.reputation.colonyTrades += 1;
+    if (itemName === 'Biomass Core') {
+      playerState.biomassCores += 1;
+    }
     notifications.push(`BARTER: ${itemName.toUpperCase()}`, 'basic');
+  },
+});
+
+const warpUI = createWarpUI({
+  onConquerPlanet: () => {
+    if (playerState.currentPlanetConquered) return;
+    playerState.currentPlanetConquered = true;
+    playerState.conqueredPlanets += 1;
+    world.summonBrood(player.group.position, 3, 25);
+    notifications.push('PLANET DITAKLUKKAN! +3 PENJAGA', 'basic');
+    updateHud();
+    writeSave();
+  },
+  onTravelNextBiome: () => {
+    playerState.biomeIndex = (playerState.biomeIndex + 1) % BIOMES.length;
+    playerState.currentPlanetConquered = false;
+    const biome = world.applyBiome(playerState.biomeIndex);
+    resetPlayerPositionAndVelocity();
+    snapCameraToPlayer();
+    notifications.push(`MENDARAT DI ${biome.name.toUpperCase()}!`, 'chitin');
+    updateHud();
+    writeSave();
   },
 });
 
@@ -264,6 +312,10 @@ function snapCameraToPlayer() {
 
 function startNewRun(mode) {
   playerState.mode = mode;
+  playerState.biomeIndex = 0;
+  playerState.conqueredPlanets = 0;
+  playerState.currentPlanetConquered = false;
+  playerState.biomassCores = 0;
   playerState.dna.basic = 0;
   playerState.dna.chitin = 0;
   playerState.dna.predator = 0;
@@ -271,6 +323,7 @@ function startNewRun(mode) {
   playerState.reputation.merchantAttacks = 0;
   playerState.reputation.colonyTrades = 0;
 
+  world.applyBiome(0);
   for (const key of Object.keys(player.mutationLevels)) {
     player.applyMutation(key, 0);
   }
@@ -285,6 +338,7 @@ function startNewRun(mode) {
   gamePhase = 'playing';
   evolutionUI.close();
   tradeUI.close();
+  warpUI.close();
   menuUI.showGameplay();
   updateHud();
   writeSave();
@@ -298,6 +352,10 @@ function continueSavedRun() {
   }
 
   playerState.mode = saved.mode === 'hardcore' ? 'hardcore' : 'normal';
+  playerState.biomeIndex = Number(saved.biomeIndex) || 0;
+  playerState.conqueredPlanets = Number(saved.conqueredPlanets) || 0;
+  playerState.currentPlanetConquered = Boolean(saved.currentPlanetConquered);
+  playerState.biomassCores = Number(saved.biomassCores) || 0;
   playerState.dna.basic = Number(saved.dna.basic) || 0;
   playerState.dna.chitin = Number(saved.dna.chitin) || 0;
   playerState.dna.predator = Number(saved.dna.predator) || 0;
@@ -306,6 +364,7 @@ function continueSavedRun() {
   playerState.reputation.merchantAttacks = Number(rep.merchantAttacks) || 0;
   playerState.reputation.colonyTrades = Number(rep.colonyTrades) || 0;
 
+  world.applyBiome(playerState.biomeIndex);
   for (const key of Object.keys(player.mutationLevels)) {
     const lv = Number(saved.mutations[key]) || 0;
     player.applyMutation(key, lv);
@@ -321,6 +380,7 @@ function continueSavedRun() {
   gamePhase = 'playing';
   evolutionUI.close();
   tradeUI.close();
+  warpUI.close();
   menuUI.showGameplay();
   updateHud();
 }
@@ -350,6 +410,10 @@ const menuUI = createGameMenuUI({
   onContinue: continueSavedRun,
   onStartNormal: () => startNewRun('normal'),
   onStartHardcore: () => startNewRun('hardcore'),
+  onResetSave: () => {
+    clearSave();
+    menuUI.showMainMenu(null);
+  },
   onRespawn: handleNormalRespawn,
   onRestartFromZero: handleHardcoreRestart,
 });
@@ -365,6 +429,7 @@ window.addEventListener('keydown', (event) => {
     event.preventDefault();
     keys.clear();
     tradeUI.close();
+    warpUI.close();
     evolutionUI.toggle();
     return;
   }
@@ -377,6 +442,7 @@ window.addEventListener('keydown', (event) => {
     }
     if (
       !evolutionUI.isOpen() &&
+      !warpUI.isOpen() &&
       playerState.reputation.merchantAttacks === 0 &&
       world.isNearMerchantCamp(player.group.position)
     ) {
@@ -387,14 +453,39 @@ window.addEventListener('keydown', (event) => {
     }
   }
 
-  if (event.code === 'Escape' && (evolutionUI.isOpen() || tradeUI.isOpen())) {
+  if (event.code === 'KeyH' && !event.repeat) {
+    if (warpUI.isOpen()) {
+      event.preventDefault();
+      warpUI.close();
+      return;
+    }
+    if (
+      !evolutionUI.isOpen() &&
+      !tradeUI.isOpen() &&
+      isWarpGateUnlocked() &&
+      world.isNearWarpGate(player.group.position)
+    ) {
+      event.preventDefault();
+      keys.clear();
+      const biome = BIOMES[playerState.biomeIndex % BIOMES.length];
+      warpUI.open({
+        biomeName: biome.name,
+        conqueredCount: playerState.conqueredPlanets,
+        isCurrentConquered: playerState.currentPlanetConquered,
+      });
+      return;
+    }
+  }
+
+  if (event.code === 'Escape' && (evolutionUI.isOpen() || tradeUI.isOpen() || warpUI.isOpen())) {
     event.preventDefault();
     evolutionUI.close();
     tradeUI.close();
+    warpUI.close();
     return;
   }
 
-  if (evolutionUI.isOpen() || tradeUI.isOpen()) return;
+  if (evolutionUI.isOpen() || tradeUI.isOpen() || warpUI.isOpen()) return;
 
   if (event.code === 'Space') {
     event.preventDefault();
@@ -636,6 +727,7 @@ function handlePlayerHit(damage, pushDir) {
   if (playerState.hp <= 0) {
     evolutionUI.close();
     tradeUI.close();
+    warpUI.close();
     keys.clear();
     if (playerState.mode === 'hardcore') {
       clearSave();
@@ -665,7 +757,12 @@ function animate() {
     camera.lookAt(0, 1.5, 0);
     world.update(elapsed, delta, null);
     player.update(elapsed, delta, { speedRatio: 0, isGrounded: true, verticalVelocity: 0 });
-  } else if (gamePhase === 'playing' && !evolutionUI.isOpen() && !tradeUI.isOpen()) {
+  } else if (
+    gamePhase === 'playing' &&
+    !evolutionUI.isOpen() &&
+    !tradeUI.isOpen() &&
+    !warpUI.isOpen()
+  ) {
     const { speedRatio, isDashing, isPouncing, hasInput } = updatePlayer(delta);
     player.update(elapsed, delta, {
       speedRatio,
@@ -677,12 +774,15 @@ function animate() {
     const attackDamage =
       baseAttack + player.stats.attackBonus * (isPouncing ? 1.5 : 1);
 
+    const warpUnlocked = isWarpGateUnlocked();
+
     world.update(elapsed, delta, {
       position: player.group.position,
       isAttacking: isPouncing || isDashing || hasInput,
       attackDamage,
       isInvulnerable: invulnTimer > 0 || isDashing || isPouncing,
       isOutlaw: playerState.reputation.merchantAttacks > 0,
+      warpUnlocked,
       onCollectDna: handleCollectDna,
       onPlayerHit: handlePlayerHit,
       onReputationEvent: handleReputationEvent,
@@ -696,18 +796,23 @@ function animate() {
         : null,
     });
 
-    if (interactPromptEl) {
-      const showPrompt =
-        playerState.reputation.merchantAttacks === 0 &&
-        world.isNearMerchantCamp(player.group.position);
-      interactPromptEl.hidden = !showPrompt;
-    }
+    const showTradePrompt =
+      playerState.reputation.merchantAttacks === 0 &&
+      world.isNearMerchantCamp(player.group.position);
+    const showWarpPrompt =
+      !showTradePrompt &&
+      warpUnlocked &&
+      world.isNearWarpGate(player.group.position);
+
+    if (interactPromptEl) interactPromptEl.hidden = !showTradePrompt;
+    if (warpPromptEl) warpPromptEl.hidden = !showWarpPrompt;
 
     updateSkillHud();
     updateCamera(delta);
   } else {
     if (interactPromptEl) interactPromptEl.hidden = true;
-    // Paused (Cocoon, Trade, Respawn, or Game Over)
+    if (warpPromptEl) warpPromptEl.hidden = true;
+    // Paused (Cocoon, Trade, Warp, Respawn, or Game Over)
     player.update(elapsed, delta, { speedRatio: 0, isGrounded: true, verticalVelocity: 0 });
     updateCamera(delta);
   }
