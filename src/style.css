@@ -13,10 +13,139 @@ body,
   height: 100%;
   overflow: hidden;
   background-color: #3d2b22;
+  font-family: 'Courier New', Courier, monospace;
 }
 
 canvas {
   display: block;
   width: 100%;
   height: 100%;
+}
+
+/* Tactile / Editorial High-Contrast HUD */
+.hud {
+  position: fixed;
+  top: 18px;
+  left: 18px;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  pointer-events: none;
+  user-select: none;
+}
+
+.hud-panel {
+  background-color: #18130f;
+  border: 2px solid #d8c5a3;
+  box-shadow: 4px 4px 0 #0b0806;
+  padding: 10px 12px;
+  color: #f3e8d2;
+}
+
+.hud-vitals {
+  min-width: 248px;
+}
+
+.hud-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin-bottom: 7px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.hud-label {
+  color: #c9b48e;
+}
+
+.hud-value {
+  color: #f3e8d2;
+}
+
+.hp-track {
+  width: 100%;
+  height: 14px;
+  background-color: #2b2119;
+  border: 2px solid #7d684c;
+  overflow: hidden;
+}
+
+.hp-fill {
+  width: 100%;
+  height: 100%;
+  background-color: #7ea142;
+  transition: width 0.12s linear, background-color 0.2s ease;
+}
+
+.hp-fill.is-low {
+  background-color: #c85232;
+}
+
+.hud-dna {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  padding: 8px 10px;
+}
+
+.dna-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  border-left: 2px solid #493b2c;
+  padding-left: 8px;
+}
+
+.dna-item:first-child {
+  border-left: none;
+  padding-left: 0;
+}
+
+.dna-tag {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.dna-basic {
+  color: #a8c454;
+}
+
+.dna-chitin {
+  color: #d99b43;
+}
+
+.dna-predator {
+  color: #d45d3b;
+}
+
+.dna-count {
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1;
+  color: #f3e8d2;
+}
+
+.hud-controls {
+  position: fixed;
+  bottom: 16px;
+  left: 18px;
+  z-index: 10;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  background-color: #18130f;
+  border: 2px solid #7d684c;
+  box-shadow: 3px 3px 0 #0b0806;
+  padding: 6px 10px;
+  color: #c9b48e;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  pointer-events: none;
+  user-select: none;
 }

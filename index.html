@@ -7,6 +7,40 @@
   </head>
   <body>
     <div id="app"></div>
+
+    <aside class="hud" aria-label="Status Organisme">
+      <div class="hud-panel hud-vitals">
+        <div class="hud-header">
+          <span class="hud-label">BIOMASSA / HP</span>
+          <span id="hp-value" class="hud-value">100 / 100</span>
+        </div>
+        <div class="hp-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100">
+          <div id="hp-fill" class="hp-fill"></div>
+        </div>
+      </div>
+
+      <div class="hud-panel hud-dna">
+        <div class="dna-item">
+          <span class="dna-tag dna-basic">DASAR</span>
+          <span id="dna-basic" class="dna-count">0</span>
+        </div>
+        <div class="dna-item">
+          <span class="dna-tag dna-chitin">KITIN</span>
+          <span id="dna-chitin" class="dna-count">0</span>
+        </div>
+        <div class="dna-item">
+          <span class="dna-tag dna-predator">PREDATOR</span>
+          <span id="dna-predator" class="dna-count">0</span>
+        </div>
+      </div>
+    </aside>
+
+    <div class="hud-controls" aria-hidden="true">
+      <span>WASD / PANAH: GERAK</span>
+      <span>SPACE: LOMPAT</span>
+      <span>SHIFT: DASH SERANG</span>
+    </div>
+
     <script type="module" src="/src/main.js"></script>
   </body>
 </html>

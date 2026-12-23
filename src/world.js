@@ -14,7 +14,17 @@ const PALETTE = {
   capBase: 0x8b6b35,
   capGlow: 0x7c8a32,
   spire: 0x6a4332,
+  spore: 0x8ea83e,
+  sporeGlow: 0x6f8f22,
+  chitinShell: 0x9c6533,
+  chitinDark: 0x2f231a,
+  chitinEye: 0xd99b43,
+  predatorBody: 0x9e3e29,
+  predatorCrest: 0xc9a578,
+  predatorEye: 0xe86a38,
 };
+
+const ARENA_SPAWN_RADIUS = 58;
 
 /**
  * Deterministic seeded PRNG (Mulberry32) for reproducible world generation.
@@ -313,12 +323,448 @@ export function createWorld(scene) {
     });
   }
 
+  // Ecosystem: 3 DNA sources (Biomass Spores, Chitin Mites, Fast Predators)
+  const ecosystem = createEcosystem(scene, rng);
+
   return {
-    update(elapsed) {
+    update(elapsed, delta, playerContext) {
       for (let i = 0; i < swayProps.length; i++) {
         const item = swayProps[i];
         item.mesh.rotation.z =
           item.baseRotZ + Math.sin(elapsed * item.speed + item.phase) * 0.025;
+      }
+      ecosystem.update(elapsed, delta, playerContext);
+    },
+  };
+}
+
+/**
+ * Picks a random spawn point on the arena away from the player.
+ * @param {() => number} rng
+ * @param {THREE.Vector3 | null} avoidPos
+ * @param {number} minDistFromAvoid
+ * @returns {{ x: number, z: number }}
+ */
+function pickSpawnPoint(rng, avoidPos = null, minDistFromAvoid = 12) {
+  for (let attempt = 0; attempt < 10; attempt++) {
+    const angle = rng() * Math.PI * 2;
+    const dist = 8 + rng() * (ARENA_SPAWN_RADIUS - 8);
+    const x = Math.cos(angle) * dist;
+    const z = Math.sin(angle) * dist;
+    if (!avoidPos || Math.hypot(x - avoidPos.x, z - avoidPos.z) >= minDistFromAvoid) {
+      return { x, z };
+    }
+  }
+  const fallbackAngle = rng() * Math.PI * 2;
+  return {
+    x: Math.cos(fallbackAngle) * 32,
+    z: Math.sin(fallbackAngle) * 32,
+  };
+}
+
+/**
+ * Creates a passive glowing Biomass Spore mesh.
+ * @returns {THREE.Group}
+ */
+function createSporeMesh() {
+  const group = new THREE.Group();
+
+  const podMat = new THREE.MeshStandardMaterial({
+    color: PALETTE.spore,
+    emissive: PALETTE.sporeGlow,
+    emissiveIntensity: 0.65,
+    roughness: 0.45,
+    flatShading: true,
+  });
+  const baseMat = new THREE.MeshStandardMaterial({
+    color: PALETTE.stalk,
+    roughness: 0.85,
+    flatShading: true,
+  });
+
+  const pod = new THREE.Mesh(new THREE.IcosahedronGeometry(0.45, 0), podMat);
+  pod.position.y = 0.55;
+  pod.castShadow = true;
+  group.add(pod);
+
+  const ring = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.48, 0.2, 6), baseMat);
+  ring.position.y = 0.1;
+  ring.receiveShadow = true;
+  group.add(ring);
+
+  return group;
+}
+
+/**
+ * Creates a slow aggressive Chitin Mite mesh with cloned flashable materials.
+ * @returns {{ group: THREE.Group, flashMaterials: { mat: THREE.MeshStandardMaterial, baseEmissive: number, baseIntensity: number }[] }}
+ */
+function createChitinMesh() {
+  const group = new THREE.Group();
+  const shellMat = new THREE.MeshStandardMaterial({
+    color: PALETTE.chitinShell,
+    roughness: 0.65,
+    metalness: 0.15,
+    flatShading: true,
+  });
+  const darkMat = new THREE.MeshStandardMaterial({
+    color: PALETTE.chitinDark,
+    roughness: 0.9,
+    flatShading: true,
+  });
+  const eyeMat = new THREE.MeshStandardMaterial({
+    color: PALETTE.chitinEye,
+    emissive: PALETTE.chitinEye,
+    emissiveIntensity: 0.5,
+    flatShading: true,
+  });
+
+  const shell = new THREE.Mesh(new THREE.DodecahedronGeometry(0.75, 0), shellMat);
+  shell.scale.set(1.15, 0.68, 1.35);
+  shell.position.y = 0.65;
+  shell.castShadow = true;
+  shell.receiveShadow = true;
+  group.add(shell);
+
+  // Mandibles
+  for (const side of [-1, 1]) {
+    const mandible = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.45, 4), darkMat);
+    mandible.rotation.x = Math.PI / 2;
+    mandible.rotation.z = side * 0.25;
+    mandible.position.set(side * 0.28, 0.5, 0.95);
+    mandible.castShadow = true;
+    group.add(mandible);
+
+    const eye = new THREE.Mesh(new THREE.IcosahedronGeometry(0.09, 0), eyeMat);
+    eye.position.set(side * 0.3, 0.72, 0.75);
+    group.add(eye);
+  }
+
+  // 4 stubby chitin legs
+  const legGeo = new THREE.BoxGeometry(0.16, 0.45, 0.16);
+  for (const sx of [-0.65, 0.65]) {
+    for (const sz of [-0.45, 0.45]) {
+      const leg = new THREE.Mesh(legGeo, darkMat);
+      leg.position.set(sx, 0.28, sz);
+      leg.rotation.z = sx > 0 ? -0.35 : 0.35;
+      leg.castShadow = true;
+      group.add(leg);
+    }
+  }
+
+  return {
+    group,
+    flashMaterials: [
+      { mat: shellMat, baseEmissive: 0x000000, baseIntensity: 0 },
+      { mat: darkMat, baseEmissive: 0x000000, baseIntensity: 0 },
+    ],
+  };
+}
+
+/**
+ * Creates a fast agile Predator Runner mesh with cloned flashable materials.
+ * @returns {{ group: THREE.Group, flashMaterials: { mat: THREE.MeshStandardMaterial, baseEmissive: number, baseIntensity: number }[] }}
+ */
+function createPredatorMesh() {
+  const group = new THREE.Group();
+  const bodyMat = new THREE.MeshStandardMaterial({
+    color: PALETTE.predatorBody,
+    roughness: 0.7,
+    flatShading: true,
+  });
+  const crestMat = new THREE.MeshStandardMaterial({
+    color: PALETTE.predatorCrest,
+    roughness: 0.75,
+    flatShading: true,
+  });
+  const eyeMat = new THREE.MeshStandardMaterial({
+    color: PALETTE.predatorEye,
+    emissive: PALETTE.predatorEye,
+    emissiveIntensity: 0.75,
+    flatShading: true,
+  });
+
+  const torsoGeo = new THREE.CapsuleGeometry(0.36, 0.85, 4, 6);
+  torsoGeo.rotateX(Math.PI / 2);
+  const torso = new THREE.Mesh(torsoGeo, bodyMat);
+  torso.position.y = 0.88;
+  torso.castShadow = true;
+  torso.receiveShadow = true;
+  group.add(torso);
+
+  const head = new THREE.Mesh(new THREE.ConeGeometry(0.34, 0.8, 5), bodyMat);
+  head.rotation.x = Math.PI / 2 + 0.15;
+  head.position.set(0, 1.05, 0.82);
+  head.castShadow = true;
+  group.add(head);
+
+  const crest = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.55, 4), crestMat);
+  crest.rotation.x = -0.55;
+  crest.position.set(0, 1.32, 0.45);
+  crest.castShadow = true;
+  group.add(crest);
+
+  const tail = new THREE.Mesh(new THREE.ConeGeometry(0.18, 1.15, 5), bodyMat);
+  tail.rotation.x = -Math.PI / 2 + 0.12;
+  tail.position.set(0, 0.92, -0.95);
+  tail.castShadow = true;
+  group.add(tail);
+
+  for (const side of [-1, 1]) {
+    const eye = new THREE.Mesh(new THREE.IcosahedronGeometry(0.08, 0), eyeMat);
+    eye.position.set(side * 0.2, 1.12, 0.78);
+    group.add(eye);
+
+    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.78, 0.18), crestMat);
+    leg.position.set(side * 0.34, 0.42, -0.05);
+    leg.castShadow = true;
+    group.add(leg);
+  }
+
+  return {
+    group,
+    flashMaterials: [
+      { mat: bodyMat, baseEmissive: 0x000000, baseIntensity: 0 },
+      { mat: crestMat, baseEmissive: 0x000000, baseIntensity: 0 },
+    ],
+  };
+}
+
+/**
+ * Manages spawning, AI, combat, and respawning for all 3 DNA sources.
+ * @param {THREE.Scene} scene
+ * @param {() => number} rng
+ */
+function createEcosystem(scene, rng) {
+  const spores = [];
+  for (let i = 0; i < 14; i++) {
+    const mesh = createSporeMesh();
+    const { x, z } = pickSpawnPoint(rng);
+    mesh.position.set(x, getTerrainHeight(x, z), z);
+    scene.add(mesh);
+    spores.push({
+      mesh,
+      active: true,
+      respawnTimer: 0,
+      phase: rng() * Math.PI * 2,
+    });
+  }
+
+  const enemies = [];
+  const enemyConfigs = [
+    {
+      kind: 'chitin',
+      count: 7,
+      maxHp: 30,
+      patrolSpeed: 2.0,
+      chaseSpeed: 4.3,
+      detectRadius: 15,
+      hitRadius: 1.55,
+      damage: 10,
+      dnaType: 'chitin',
+      dnaAmount: 2,
+      respawnDelay: 7,
+      buildMesh: createChitinMesh,
+    },
+    {
+      kind: 'predator',
+      count: 5,
+      maxHp: 45,
+      patrolSpeed: 4.1,
+      chaseSpeed: 8.6,
+      detectRadius: 21,
+      hitRadius: 1.5,
+      damage: 16,
+      dnaType: 'predator',
+      dnaAmount: 3,
+      respawnDelay: 9,
+      buildMesh: createPredatorMesh,
+    },
+  ];
+
+  for (const cfg of enemyConfigs) {
+    for (let i = 0; i < cfg.count; i++) {
+      const { group, flashMaterials } = cfg.buildMesh();
+      const { x, z } = pickSpawnPoint(rng, new THREE.Vector3(0, 0, 0), 14);
+      group.position.set(x, getTerrainHeight(x, z), z);
+      scene.add(group);
+
+      const wp = pickSpawnPoint(rng);
+      enemies.push({
+        ...cfg,
+        group,
+        flashMaterials,
+        hp: cfg.maxHp,
+        active: true,
+        respawnTimer: 0,
+        flashTimer: 0,
+        hitInvulnTimer: 0,
+        attackCooldown: 0,
+        knockbackVel: new THREE.Vector3(),
+        waypoint: new THREE.Vector2(wp.x, wp.z),
+        animPhase: rng() * Math.PI * 2,
+      });
+    }
+  }
+
+  const tmpDir = new THREE.Vector3();
+
+  return {
+    update(elapsed, delta, playerContext) {
+      if (!playerContext) return;
+      const {
+        position: playerPos,
+        isAttacking,
+        attackDamage,
+        isInvulnerable,
+        onCollectDna,
+        onPlayerHit,
+      } = playerContext;
+
+      // 1. Update Biomass Spores (Passive)
+      for (let i = 0; i < spores.length; i++) {
+        const spore = spores[i];
+        if (!spore.active) {
+          spore.respawnTimer -= delta;
+          if (spore.respawnTimer <= 0) {
+            const { x, z } = pickSpawnPoint(rng, playerPos, 10);
+            spore.mesh.position.set(x, getTerrainHeight(x, z), z);
+            spore.mesh.visible = true;
+            spore.active = true;
+          }
+          continue;
+        }
+
+        spore.mesh.rotation.y += delta * 1.1;
+        spore.mesh.children[0].position.y =
+          0.55 + Math.sin(elapsed * 2.6 + spore.phase) * 0.1;
+
+        const dist = Math.hypot(
+          playerPos.x - spore.mesh.position.x,
+          playerPos.z - spore.mesh.position.z
+        );
+        if (dist < 1.85) {
+          spore.active = false;
+          spore.mesh.visible = false;
+          spore.respawnTimer = 5.5;
+          onCollectDna({ type: 'basic', amount: 1, heal: 12 });
+        }
+      }
+
+      // 2. Update Chitin Mites & Fast Predators
+      for (let i = 0; i < enemies.length; i++) {
+        const enemy = enemies[i];
+        if (!enemy.active) {
+          enemy.respawnTimer -= delta;
+          if (enemy.respawnTimer <= 0) {
+            const { x, z } = pickSpawnPoint(rng, playerPos, 18);
+            enemy.group.position.set(x, getTerrainHeight(x, z), z);
+            enemy.hp = enemy.maxHp;
+            enemy.knockbackVel.set(0, 0, 0);
+            enemy.flashTimer = 0;
+            enemy.hitInvulnTimer = 0;
+            enemy.attackCooldown = 0;
+            enemy.group.visible = true;
+            enemy.active = true;
+          }
+          continue;
+        }
+
+        if (enemy.hitInvulnTimer > 0) enemy.hitInvulnTimer -= delta;
+        if (enemy.attackCooldown > 0) enemy.attackCooldown -= delta;
+
+        // Hit flash visual feedback
+        if (enemy.flashTimer > 0) {
+          enemy.flashTimer -= delta;
+          const isFlashing = enemy.flashTimer > 0;
+          for (let m = 0; m < enemy.flashMaterials.length; m++) {
+            const fm = enemy.flashMaterials[m];
+            if (isFlashing) {
+              fm.mat.emissive.setHex(0xffd699);
+              fm.mat.emissiveIntensity = 1.1;
+            } else {
+              fm.mat.emissive.setHex(fm.baseEmissive);
+              fm.mat.emissiveIntensity = fm.baseIntensity;
+            }
+          }
+        }
+
+        const pos = enemy.group.position;
+        const dx = playerPos.x - pos.x;
+        const dz = playerPos.z - pos.z;
+        const distToPlayer = Math.hypot(dx, dz);
+
+        // AI steering: chase if within detectRadius, else patrol
+        let moveX = 0;
+        let moveZ = 0;
+        let moveSpeed = enemy.patrolSpeed;
+
+        if (distToPlayer < enemy.detectRadius && distToPlayer > 0.01) {
+          moveX = dx / distToPlayer;
+          moveZ = dz / distToPlayer;
+          moveSpeed = enemy.chaseSpeed;
+        } else {
+          const wdx = enemy.waypoint.x - pos.x;
+          const wdz = enemy.waypoint.y - pos.z;
+          const wDist = Math.hypot(wdx, wdz);
+          if (wDist < 2.0) {
+            const nextWp = pickSpawnPoint(rng);
+            enemy.waypoint.set(nextWp.x, nextWp.z);
+          } else {
+            moveX = wdx / wDist;
+            moveZ = wdz / wDist;
+          }
+        }
+
+        // Apply AI movement + knockback decay
+        pos.x += (moveX * moveSpeed + enemy.knockbackVel.x) * delta;
+        pos.z += (moveZ * moveSpeed + enemy.knockbackVel.z) * delta;
+        enemy.knockbackVel.multiplyScalar(Math.exp(-8 * delta));
+
+        // Keep within arena bounds
+        const r = Math.hypot(pos.x, pos.z);
+        if (r > ARENA_SPAWN_RADIUS + 6) {
+          const clampScale = (ARENA_SPAWN_RADIUS + 6) / r;
+          pos.x *= clampScale;
+          pos.z *= clampScale;
+        }
+
+        pos.y =
+          getTerrainHeight(pos.x, pos.z) +
+          Math.abs(Math.sin(elapsed * (enemy.kind === 'predator' ? 11 : 6) + enemy.animPhase)) *
+            (enemy.kind === 'predator' ? 0.14 : 0.05);
+
+        if (Math.hypot(moveX, moveZ) > 0.05) {
+          enemy.group.rotation.y = Math.atan2(moveX, moveZ);
+        }
+
+        // Player <-> Enemy combat collision
+        const updatedDist = Math.hypot(playerPos.x - pos.x, playerPos.z - pos.z);
+        if (isAttacking && enemy.hitInvulnTimer <= 0 && updatedDist < enemy.hitRadius + 0.9) {
+          enemy.hp -= attackDamage;
+          enemy.hitInvulnTimer = 0.35;
+          enemy.flashTimer = 0.14;
+
+          tmpDir.set(pos.x - playerPos.x, 0, pos.z - playerPos.z);
+          if (tmpDir.lengthSq() < 0.0001) tmpDir.set(0, 0, 1);
+          tmpDir.normalize();
+          enemy.knockbackVel.copy(tmpDir).multiplyScalar(18);
+
+          if (enemy.hp <= 0) {
+            enemy.active = false;
+            enemy.group.visible = false;
+            enemy.respawnTimer = enemy.respawnDelay;
+            onCollectDna({ type: enemy.dnaType, amount: enemy.dnaAmount, heal: 0 });
+          }
+        } else if (
+          !isInvulnerable &&
+          enemy.attackCooldown <= 0 &&
+          updatedDist < enemy.hitRadius + 0.7
+        ) {
+          enemy.attackCooldown = 1.1;
+          tmpDir.set(playerPos.x - pos.x, 0, playerPos.z - pos.z).normalize();
+          onPlayerHit(enemy.damage, tmpDir);
+        }
       }
     },
   };
