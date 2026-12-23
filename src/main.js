@@ -2,8 +2,13 @@ import './style.css';
 import * as THREE from 'three';
 import { createWorld, getTerrainHeight } from './world.js';
 import { createPlayer, lerpAngle } from './creature.js';
-import { createEvolutionUI } from './ui.js';
+import {
+  createEvolutionUI,
+  createGameMenuUI,
+  createNotificationFeed,
+} from './ui.js';
 
+const SAVE_KEY = 'alien-evo-3d-save-v1';
 const ARENA_RADIUS = 68;
 const BASE_MOVE_SPEED = 12;
 const BASE_DASH_SPEED = 26;
@@ -17,7 +22,6 @@ const CAMERA_OFFSET = new THREE.Vector3(0, 11, 17);
 const CAMERA_LOOK_HEIGHT = 1.4;
 
 const container = document.getElementById('app') || document.body;
-
 const scene = new THREE.Scene();
 
 const camera = new THREE.PerspectiveCamera(
@@ -44,25 +48,21 @@ const player = createPlayer();
 player.group.position.set(0, getTerrainHeight(0, 0), 0);
 scene.add(player.group);
 
-// Initialize third-person camera behind and above player
-const cameraTarget = new THREE.Vector3(
-  player.group.position.x,
-  player.group.position.y + CAMERA_LOOK_HEIGHT,
-  player.group.position.z
-);
-camera.position.copy(player.group.position).add(CAMERA_OFFSET);
-camera.lookAt(cameraTarget);
+const cameraTarget = new THREE.Vector3(0, 1.5, 0);
 
 // HUD elements
 const hpValueEl = document.getElementById('hp-value');
 const hpFillEl = document.getElementById('hp-fill');
 const hpTrackEl = document.querySelector('.hp-track');
+const modeBadgeEl = document.getElementById('mode-badge');
 const dnaBasicEl = document.getElementById('dna-basic');
 const dnaChitinEl = document.getElementById('dna-chitin');
 const dnaPredatorEl = document.getElementById('dna-predator');
 
-// Player progression & vitals state
+const notifications = createNotificationFeed();
+
 const playerState = {
+  mode: 'normal',
   hp: BASE_MAX_HP,
   maxHp: BASE_MAX_HP,
   dna: {
@@ -71,6 +71,43 @@ const playerState = {
     predator: 0,
   },
 };
+
+let gamePhase = 'menu'; // 'menu' | 'playing' | 'respawn' | 'gameover'
+
+function loadSave() {
+  try {
+    const raw = localStorage.getItem(SAVE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || !parsed.dna || !parsed.mutations) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function writeSave() {
+  if (gamePhase !== 'playing' && gamePhase !== 'respawn') return;
+  try {
+    const payload = {
+      mode: playerState.mode,
+      dna: { ...playerState.dna },
+      mutations: { ...player.mutationLevels },
+      updatedAt: Date.now(),
+    };
+    localStorage.setItem(SAVE_KEY, JSON.stringify(payload));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function clearSave() {
+  try {
+    localStorage.removeItem(SAVE_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 function updateHud() {
   const clampedHp = Math.max(0, Math.round(playerState.hp));
@@ -85,6 +122,11 @@ function updateHud() {
     hpTrackEl.setAttribute('aria-valuemax', String(playerState.maxHp));
     hpTrackEl.setAttribute('aria-valuenow', String(clampedHp));
   }
+  if (modeBadgeEl) {
+    const isHardcore = playerState.mode === 'hardcore';
+    modeBadgeEl.textContent = isHardcore ? 'HARDCORE' : 'NORMAL';
+    modeBadgeEl.classList.toggle('is-hardcore', isHardcore);
+  }
 
   if (dnaBasicEl) dnaBasicEl.textContent = String(playerState.dna.basic);
   if (dnaChitinEl) dnaChitinEl.textContent = String(playerState.dna.chitin);
@@ -96,16 +138,137 @@ const evolutionUI = createEvolutionUI({
   playerState,
   baseMaxHp: BASE_MAX_HP,
   onHudUpdate: updateHud,
+  onSave: writeSave,
 });
 
-updateHud();
-
-// Input state (WASD + Arrow keys + Space + Shift Dash + E Cocoon)
+// Movement & combat state
 const keys = new Set();
 let jumpQueued = false;
 let dashQueued = false;
 
+const moveDir = new THREE.Vector3();
+const dashDir = new THREE.Vector3(0, 0, 1);
+const playerKnockback = new THREE.Vector3();
+const desiredCamPos = new THREE.Vector3();
+const desiredLookAt = new THREE.Vector3();
+
+let verticalVelocity = 0;
+let isGrounded = true;
+let jumpCooldownTimer = 0;
+let dashTimer = 0;
+let dashCooldownTimer = 0;
+let invulnTimer = 0;
+let facingAngle = 0;
+
+function resetPlayerPositionAndVelocity() {
+  player.group.position.set(0, getTerrainHeight(0, 0), 0);
+  player.group.visible = true;
+  playerKnockback.set(0, 0, 0);
+  verticalVelocity = 0;
+  isGrounded = true;
+  dashTimer = 0;
+  invulnTimer = 1.0;
+  keys.clear();
+  jumpQueued = false;
+  dashQueued = false;
+}
+
+function snapCameraToPlayer() {
+  cameraTarget.set(
+    player.group.position.x,
+    player.group.position.y + CAMERA_LOOK_HEIGHT,
+    player.group.position.z
+  );
+  camera.position.copy(player.group.position).add(CAMERA_OFFSET);
+  camera.lookAt(cameraTarget);
+}
+
+function startNewRun(mode) {
+  playerState.mode = mode;
+  playerState.dna.basic = 0;
+  playerState.dna.chitin = 0;
+  playerState.dna.predator = 0;
+
+  for (const key of Object.keys(player.mutationLevels)) {
+    player.applyMutation(key, 0);
+  }
+
+  playerState.maxHp = BASE_MAX_HP;
+  playerState.hp = BASE_MAX_HP;
+  resetPlayerPositionAndVelocity();
+  snapCameraToPlayer();
+
+  gamePhase = 'playing';
+  evolutionUI.close();
+  menuUI.showGameplay();
+  updateHud();
+  writeSave();
+}
+
+function continueSavedRun() {
+  const saved = loadSave();
+  if (!saved) {
+    startNewRun('normal');
+    return;
+  }
+
+  playerState.mode = saved.mode === 'hardcore' ? 'hardcore' : 'normal';
+  playerState.dna.basic = Number(saved.dna.basic) || 0;
+  playerState.dna.chitin = Number(saved.dna.chitin) || 0;
+  playerState.dna.predator = Number(saved.dna.predator) || 0;
+
+  for (const key of Object.keys(player.mutationLevels)) {
+    const lv = Number(saved.mutations[key]) || 0;
+    player.applyMutation(key, lv);
+  }
+
+  playerState.maxHp = BASE_MAX_HP + player.stats.maxHpBonus;
+  playerState.hp = playerState.maxHp;
+  resetPlayerPositionAndVelocity();
+  snapCameraToPlayer();
+
+  gamePhase = 'playing';
+  evolutionUI.close();
+  menuUI.showGameplay();
+  updateHud();
+}
+
+function handleNormalRespawn() {
+  playerState.dna.basic = Math.floor(playerState.dna.basic * 0.5);
+  playerState.dna.chitin = Math.floor(playerState.dna.chitin * 0.5);
+  playerState.dna.predator = Math.floor(playerState.dna.predator * 0.5);
+  playerState.hp = playerState.maxHp;
+
+  resetPlayerPositionAndVelocity();
+  snapCameraToPlayer();
+  gamePhase = 'playing';
+  menuUI.showGameplay();
+  updateHud();
+  writeSave();
+  notifications.push('BANGKIT KEMBALI (-50% DNA)', 'chitin');
+}
+
+function handleHardcoreRestart() {
+  clearSave();
+  gamePhase = 'menu';
+  menuUI.showMainMenu(null);
+}
+
+const menuUI = createGameMenuUI({
+  onContinue: continueSavedRun,
+  onStartNormal: () => startNewRun('normal'),
+  onStartHardcore: () => startNewRun('hardcore'),
+  onRespawn: handleNormalRespawn,
+  onRestartFromZero: handleHardcoreRestart,
+});
+
+// Initialize on Main Menu
+menuUI.showMainMenu(loadSave());
+
+// Input handlers
 window.addEventListener('keydown', (event) => {
+  if (gamePhase !== 'playing') return;
+
   if (event.code === 'KeyE' && !event.repeat) {
     event.preventDefault();
     keys.clear();
@@ -154,20 +317,6 @@ function handleResize() {
 
 window.addEventListener('resize', handleResize);
 
-const moveDir = new THREE.Vector3();
-const dashDir = new THREE.Vector3(0, 0, 1);
-const playerKnockback = new THREE.Vector3();
-const desiredCamPos = new THREE.Vector3();
-const desiredLookAt = new THREE.Vector3();
-
-let verticalVelocity = 0;
-let isGrounded = true;
-let jumpCooldownTimer = 0;
-let dashTimer = 0;
-let dashCooldownTimer = 0;
-let invulnTimer = 0;
-let facingAngle = 0;
-
 const clock = new THREE.Clock();
 
 function updatePlayer(delta) {
@@ -176,7 +325,6 @@ function updatePlayer(delta) {
   if (dashTimer > 0) dashTimer = Math.max(0, dashTimer - delta);
   if (invulnTimer > 0) invulnTimer = Math.max(0, invulnTimer - delta);
 
-  // Passive HP regeneration from Bioluminescence mutation
   if (player.stats.hpRegenPerSec > 0 && playerState.hp < playerState.maxHp) {
     const prevRounded = Math.round(playerState.hp);
     playerState.hp = Math.min(
@@ -205,7 +353,6 @@ function updatePlayer(delta) {
     player.group.rotation.y = facingAngle;
   }
 
-  // Trigger dash in movement direction (or current facing direction)
   if (dashQueued && dashCooldownTimer <= 0 && dashTimer <= 0) {
     dashTimer = DASH_DURATION;
     dashCooldownTimer = DASH_COOLDOWN;
@@ -233,7 +380,6 @@ function updatePlayer(delta) {
   const nextZ = player.group.position.z + (activeVelZ + playerKnockback.z) * delta;
   playerKnockback.multiplyScalar(Math.exp(-10 * delta));
 
-  // Clamp movement inside circular planetary arena
   const distFromCenter = Math.hypot(nextX, nextZ);
   if (distFromCenter > ARENA_RADIUS) {
     const scale = ARENA_RADIUS / distFromCenter;
@@ -244,7 +390,6 @@ function updatePlayer(delta) {
     player.group.position.z = nextZ;
   }
 
-  // Jump with cooldown
   if (jumpQueued && isGrounded && jumpCooldownTimer <= 0) {
     verticalVelocity = JUMP_VELOCITY;
     isGrounded = false;
@@ -252,7 +397,6 @@ function updatePlayer(delta) {
   }
   jumpQueued = false;
 
-  // Vertical physics against terrain height
   verticalVelocity -= GRAVITY * delta;
   player.group.position.y += verticalVelocity * delta;
 
@@ -263,7 +407,6 @@ function updatePlayer(delta) {
     isGrounded = true;
   }
 
-  // Brief blink feedback while hurt-invulnerable (outside dash)
   player.group.visible =
     invulnTimer > 0 && !isDashing ? Math.floor(invulnTimer * 24) % 2 === 0 : true;
 
@@ -293,26 +436,42 @@ function handleCollectDna({ type, amount, heal }) {
   if (heal > 0) {
     playerState.hp = Math.min(playerState.maxHp, playerState.hp + heal);
   }
+
+  const labelMap = {
+    basic: `+${amount} DNA DASAR${heal > 0 ? ` (+${heal} HP)` : ''}`,
+    chitin: `+${amount} DNA KITIN`,
+    predator: `+${amount} DNA PREDATOR`,
+  };
+  notifications.push(labelMap[type] || `+${amount} DNA`, type === 'chitin' ? 'chitin' : 'basic');
+
   updateHud();
+  writeSave();
 }
 
 function handlePlayerHit(damage, pushDir) {
-  if (invulnTimer > 0) return;
+  if (invulnTimer > 0 || gamePhase !== 'playing') return;
 
   const reducedDamage = Math.max(1, Math.round(damage * (1 - player.stats.damageReduction)));
   playerState.hp = Math.max(0, playerState.hp - reducedDamage);
   invulnTimer = 0.65;
   playerKnockback.copy(pushDir).multiplyScalar(14);
 
-  if (playerState.hp <= 0) {
-    playerState.hp = playerState.maxHp;
-    player.group.position.set(0, getTerrainHeight(0, 0), 0);
-    playerKnockback.set(0, 0, 0);
-    verticalVelocity = 0;
-    isGrounded = true;
-  }
-
+  notifications.push(`-${reducedDamage} HP`, 'damage');
+  notifications.flashDamage();
   updateHud();
+
+  if (playerState.hp <= 0) {
+    evolutionUI.close();
+    keys.clear();
+    if (playerState.mode === 'hardcore') {
+      clearSave();
+      gamePhase = 'gameover';
+      menuUI.showGameOver();
+    } else {
+      gamePhase = 'respawn';
+      menuUI.showRespawn();
+    }
+  }
 }
 
 function animate() {
@@ -321,7 +480,18 @@ function animate() {
   const delta = Math.min(clock.getDelta(), 0.1);
   const elapsed = clock.elapsedTime;
 
-  if (!evolutionUI.isOpen()) {
+  if (gamePhase === 'menu') {
+    // Slowly orbit camera over the live 3D arena
+    const orbitAngle = elapsed * 0.14;
+    camera.position.set(
+      Math.cos(orbitAngle) * 28,
+      14.5 + Math.sin(elapsed * 0.25) * 1.2,
+      Math.sin(orbitAngle) * 28
+    );
+    camera.lookAt(0, 1.5, 0);
+    world.update(elapsed, delta, null);
+    player.update(elapsed, delta, { speedRatio: 0, isGrounded: true, verticalVelocity: 0 });
+  } else if (gamePhase === 'playing' && !evolutionUI.isOpen()) {
     const { speedRatio, isDashing, hasInput } = updatePlayer(delta);
     player.update(elapsed, delta, {
       speedRatio,
@@ -338,16 +508,14 @@ function animate() {
       onCollectDna: handleCollectDna,
       onPlayerHit: handlePlayerHit,
     });
+
+    updateCamera(delta);
   } else {
-    // Keep gentle idle breathing while paused in Cocoon
-    player.update(elapsed, delta, {
-      speedRatio: 0,
-      isGrounded: true,
-      verticalVelocity: 0,
-    });
+    // Paused (Cocoon, Respawn, or Game Over)
+    player.update(elapsed, delta, { speedRatio: 0, isGrounded: true, verticalVelocity: 0 });
+    updateCamera(delta);
   }
 
-  updateCamera(delta);
   renderer.render(scene, camera);
 }
 

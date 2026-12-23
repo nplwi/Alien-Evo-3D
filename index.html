@@ -7,11 +7,42 @@
   </head>
   <body>
     <div id="app"></div>
+    <div id="damage-flash" class="damage-flash" aria-hidden="true"></div>
 
-    <aside class="hud" aria-label="Status Organisme">
+    <!-- Main Menu Overlay -->
+    <section id="main-menu" class="menu-overlay" aria-label="Menu Utama">
+      <div class="menu-card">
+        <p class="menu-kicker">EKOSISTEM BIOPUNK // SURVIVAL 3D</p>
+        <h1 class="menu-title">ALIEN EVO 3D</h1>
+        <p class="menu-desc">
+          Serap biomassa, buru predator kitin, dan evolusikan tubuhmu di planet senja.
+        </p>
+
+        <div class="menu-actions">
+          <button id="btn-continue" class="menu-btn menu-btn-primary" type="button" hidden>
+            <span class="menu-btn-title">LANJUTKAN</span>
+            <span id="continue-meta" class="menu-btn-sub"></span>
+          </button>
+
+          <button id="btn-mode-normal" class="menu-btn" type="button">
+            <span class="menu-btn-title">MODE NORMAL</span>
+            <span class="menu-btn-sub">Respawn saat HP habis (kehilangan 50% DNA belum terpakai; mutasi aman)</span>
+          </button>
+
+          <button id="btn-mode-hardcore" class="menu-btn menu-btn-danger" type="button">
+            <span class="menu-btn-title">MODE HARDCORE (PERMADEATH)</span>
+            <span class="menu-btn-sub">1 nyawa. Kematian menghapus save secara permanen</span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Gameplay HUD -->
+    <aside id="hud" class="hud" aria-label="Status Organisme" hidden>
       <div class="hud-panel hud-vitals">
         <div class="hud-header">
           <span class="hud-label">BIOMASSA / HP</span>
+          <span id="mode-badge" class="mode-badge">NORMAL</span>
           <span id="hp-value" class="hud-value">100 / 100</span>
         </div>
         <div class="hp-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100">
@@ -39,13 +70,17 @@
       </button>
     </aside>
 
-    <div class="hud-controls" aria-hidden="true">
+    <div id="hud-controls" class="hud-controls" aria-hidden="true" hidden>
       <span>WASD / PANAH: GERAK</span>
       <span>SPACE: LOMPAT</span>
       <span>SHIFT: DASH SERANG</span>
       <span>E: KOKON EVOLUSI</span>
     </div>
 
+    <!-- Floating Event Notifications -->
+    <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+    <!-- Cocoon / Evolution Modal -->
     <section id="cocoon-modal" class="cocoon-modal" role="dialog" aria-modal="true" aria-labelledby="cocoon-title" hidden>
       <div class="cocoon-dialog">
         <header class="cocoon-header">
@@ -58,6 +93,32 @@
 
         <div id="cocoon-feedback" class="cocoon-feedback" aria-live="polite"></div>
         <div id="cocoon-grid" class="cocoon-grid"></div>
+      </div>
+    </section>
+
+    <!-- Respawn Modal (Normal Mode) -->
+    <section id="respawn-modal" class="cocoon-modal" role="dialog" aria-modal="true" aria-labelledby="respawn-title" hidden>
+      <div class="state-dialog">
+        <p class="cocoon-kicker">BIOMASSA KRITIS</p>
+        <h2 id="respawn-title" class="cocoon-title">TUBUH HANCUR</h2>
+        <p id="respawn-desc" class="state-desc">
+          Sebagian DNA yang belum terpakai hilang, namun seluruh mutasi tubuhmu tetap bertahan.
+        </p>
+        <button id="btn-respawn" class="evo-btn state-btn" type="button">BANGKIT KEMBALI</button>
+      </div>
+    </section>
+
+    <!-- Permadeath Game Over Modal (Hardcore Mode) -->
+    <section id="gameover-modal" class="cocoon-modal" role="dialog" aria-modal="true" aria-labelledby="gameover-title" hidden>
+      <div class="state-dialog state-dialog-danger">
+        <p class="state-kicker-danger">HARDCORE // PERMADEATH</p>
+        <h2 id="gameover-title" class="cocoon-title">SPESIMEN PUNAH</h2>
+        <p class="state-desc">
+          Nyawa habis pada mode Hardcore. Data evolusi telah terhapus permanen dari memori planet.
+        </p>
+        <button id="btn-gameover-restart" class="evo-btn state-btn state-btn-danger" type="button">
+          MULAI BARU DARI NOL
+        </button>
       </div>
     </section>
 
