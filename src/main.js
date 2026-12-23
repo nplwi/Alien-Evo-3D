@@ -1,6 +1,15 @@
 import './style.css';
 import * as THREE from 'three';
-import { createWorld } from './world.js';
+import { createWorld, getTerrainHeight } from './world.js';
+import { createPlayer, lerpAngle } from './creature.js';
+
+const ARENA_RADIUS = 68;
+const MOVE_SPEED = 12;
+const JUMP_VELOCITY = 11.5;
+const GRAVITY = 28;
+const JUMP_COOLDOWN = 0.45;
+const CAMERA_OFFSET = new THREE.Vector3(0, 11, 17);
+const CAMERA_LOOK_HEIGHT = 1.4;
 
 const container = document.getElementById('app') || document.body;
 
@@ -12,8 +21,6 @@ const camera = new THREE.PerspectiveCamera(
   0.1,
   300
 );
-camera.position.set(0, 18, 34);
-camera.lookAt(0, 1, 0);
 
 const renderer = new THREE.WebGLRenderer({
   antialias: true,
@@ -28,6 +35,41 @@ renderer.toneMappingExposure = 1.05;
 container.appendChild(renderer.domElement);
 
 const world = createWorld(scene);
+const player = createPlayer();
+player.group.position.set(0, getTerrainHeight(0, 0), 0);
+scene.add(player.group);
+
+// Initialize third-person camera behind and above player
+const cameraTarget = new THREE.Vector3(
+  player.group.position.x,
+  player.group.position.y + CAMERA_LOOK_HEIGHT,
+  player.group.position.z
+);
+camera.position.copy(player.group.position).add(CAMERA_OFFSET);
+camera.lookAt(cameraTarget);
+
+// Input state (WASD + Arrow keys + Space)
+const keys = new Set();
+let jumpQueued = false;
+
+window.addEventListener('keydown', (event) => {
+  if (event.code === 'Space') {
+    event.preventDefault();
+    if (!event.repeat) {
+      jumpQueued = true;
+    }
+  }
+  keys.add(event.code);
+});
+
+window.addEventListener('keyup', (event) => {
+  keys.delete(event.code);
+});
+
+window.addEventListener('blur', () => {
+  keys.clear();
+  jumpQueued = false;
+});
 
 function handleResize() {
   const width = window.innerWidth;
@@ -42,7 +84,90 @@ function handleResize() {
 
 window.addEventListener('resize', handleResize);
 
+const moveDir = new THREE.Vector3();
+const desiredCamPos = new THREE.Vector3();
+const desiredLookAt = new THREE.Vector3();
+
+let verticalVelocity = 0;
+let isGrounded = true;
+let jumpCooldownTimer = 0;
+let facingAngle = 0;
+
 const clock = new THREE.Clock();
+
+function updatePlayer(delta) {
+  if (jumpCooldownTimer > 0) {
+    jumpCooldownTimer = Math.max(0, jumpCooldownTimer - delta);
+  }
+
+  let inputX = 0;
+  let inputZ = 0;
+
+  if (keys.has('KeyW') || keys.has('ArrowUp')) inputZ -= 1;
+  if (keys.has('KeyS') || keys.has('ArrowDown')) inputZ += 1;
+  if (keys.has('KeyA') || keys.has('ArrowLeft')) inputX -= 1;
+  if (keys.has('KeyD') || keys.has('ArrowRight')) inputX += 1;
+
+  moveDir.set(inputX, 0, inputZ);
+  const hasInput = moveDir.lengthSq() > 0;
+  if (hasInput) {
+    moveDir.normalize();
+    const targetAngle = Math.atan2(moveDir.x, moveDir.z);
+    facingAngle = lerpAngle(facingAngle, targetAngle, 1 - Math.exp(-12 * delta));
+    player.group.rotation.y = facingAngle;
+  }
+
+  const speedMultiplier = isGrounded ? 1 : 0.92;
+  const nextX = player.group.position.x + moveDir.x * MOVE_SPEED * speedMultiplier * delta;
+  const nextZ = player.group.position.z + moveDir.z * MOVE_SPEED * speedMultiplier * delta;
+
+  // Clamp movement inside circular planetary arena
+  const distFromCenter = Math.hypot(nextX, nextZ);
+  if (distFromCenter > ARENA_RADIUS) {
+    const scale = ARENA_RADIUS / distFromCenter;
+    player.group.position.x = nextX * scale;
+    player.group.position.z = nextZ * scale;
+  } else {
+    player.group.position.x = nextX;
+    player.group.position.z = nextZ;
+  }
+
+  // Jump with cooldown
+  if (jumpQueued && isGrounded && jumpCooldownTimer <= 0) {
+    verticalVelocity = JUMP_VELOCITY;
+    isGrounded = false;
+    jumpCooldownTimer = JUMP_COOLDOWN;
+  }
+  jumpQueued = false;
+
+  // Vertical physics against terrain height
+  verticalVelocity -= GRAVITY * delta;
+  player.group.position.y += verticalVelocity * delta;
+
+  const groundY = getTerrainHeight(player.group.position.x, player.group.position.z);
+  if (player.group.position.y <= groundY) {
+    player.group.position.y = groundY;
+    verticalVelocity = 0;
+    isGrounded = true;
+  }
+
+  return hasInput ? 1 : 0;
+}
+
+function updateCamera(delta) {
+  const smoothFactor = 1 - Math.exp(-6.5 * delta);
+
+  desiredCamPos.copy(player.group.position).add(CAMERA_OFFSET);
+  camera.position.lerp(desiredCamPos, smoothFactor);
+
+  desiredLookAt.set(
+    player.group.position.x,
+    player.group.position.y + CAMERA_LOOK_HEIGHT,
+    player.group.position.z
+  );
+  cameraTarget.lerp(desiredLookAt, smoothFactor * 1.25);
+  camera.lookAt(cameraTarget);
+}
 
 function animate() {
   requestAnimationFrame(animate);
@@ -50,6 +175,14 @@ function animate() {
   const delta = Math.min(clock.getDelta(), 0.1);
   const elapsed = clock.elapsedTime;
 
+  const speedRatio = updatePlayer(delta);
+  player.update(elapsed, delta, {
+    speedRatio,
+    isGrounded,
+    verticalVelocity,
+  });
+
+  updateCamera(delta);
   world.update(elapsed, delta);
   renderer.render(scene, camera);
 }
