@@ -33,13 +33,33 @@
           <span id="dna-predator" class="dna-count">0</span>
         </div>
       </div>
+
+      <button id="btn-cocoon" class="cocoon-toggle" type="button" aria-expanded="false">
+        [E] KOKON / EVOLUSI
+      </button>
     </aside>
 
     <div class="hud-controls" aria-hidden="true">
       <span>WASD / PANAH: GERAK</span>
       <span>SPACE: LOMPAT</span>
       <span>SHIFT: DASH SERANG</span>
+      <span>E: KOKON EVOLUSI</span>
     </div>
+
+    <section id="cocoon-modal" class="cocoon-modal" role="dialog" aria-modal="true" aria-labelledby="cocoon-title" hidden>
+      <div class="cocoon-dialog">
+        <header class="cocoon-header">
+          <div>
+            <p class="cocoon-kicker">METAMORFOSIS ORGANIK // PAUSE</p>
+            <h2 id="cocoon-title" class="cocoon-title">KOKON EVOLUSI</h2>
+          </div>
+          <button id="btn-cocoon-close" class="cocoon-close" type="button">TUTUP [E]</button>
+        </header>
+
+        <div id="cocoon-feedback" class="cocoon-feedback" aria-live="polite"></div>
+        <div id="cocoon-grid" class="cocoon-grid"></div>
+      </div>
+    </section>
 
     <script type="module" src="/src/main.js"></script>
   </body>

@@ -149,3 +149,216 @@ canvas {
   pointer-events: none;
   user-select: none;
 }
+
+.cocoon-toggle {
+  pointer-events: auto;
+  cursor: pointer;
+  background-color: #2c381f;
+  color: #f3e8d2;
+  border: 2px solid #a8c454;
+  box-shadow: 4px 4px 0 #0b0806;
+  padding: 9px 12px;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-align: left;
+  transition: transform 0.08s ease, background-color 0.15s ease;
+}
+
+.cocoon-toggle:hover {
+  background-color: #3a4a29;
+}
+
+.cocoon-toggle:active {
+  transform: translate(2px, 2px);
+  box-shadow: 2px 2px 0 #0b0806;
+}
+
+/* Cocoon / Evolution Modal */
+.cocoon-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background-color: rgba(15, 11, 8, 0.78);
+}
+
+.cocoon-modal[hidden] {
+  display: none;
+}
+
+.cocoon-dialog {
+  width: min(760px, 100%);
+  max-height: 90vh;
+  overflow-y: auto;
+  background-color: #18130f;
+  border: 2px solid #d8c5a3;
+  box-shadow: 8px 8px 0 #0b0806;
+  padding: 20px;
+  color: #f3e8d2;
+}
+
+.cocoon-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  border-bottom: 2px solid #493b2c;
+  padding-bottom: 12px;
+  margin-bottom: 14px;
+}
+
+.cocoon-kicker {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: #a8c454;
+  margin-bottom: 4px;
+}
+
+.cocoon-title {
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+
+.cocoon-close {
+  cursor: pointer;
+  background-color: #2b2119;
+  color: #f3e8d2;
+  border: 2px solid #d8c5a3;
+  box-shadow: 3px 3px 0 #0b0806;
+  padding: 7px 11px;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+
+.cocoon-close:hover {
+  background-color: #3d2f24;
+}
+
+.cocoon-feedback {
+  min-height: 28px;
+  margin-bottom: 10px;
+  padding: 5px 10px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #18130f;
+  background-color: #a8c454;
+  border: 2px solid #f3e8d2;
+  opacity: 0;
+  transition: opacity 0.18s ease;
+}
+
+.cocoon-feedback.is-visible {
+  opacity: 1;
+}
+
+.cocoon-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+  gap: 14px;
+}
+
+.evo-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background-color: #221b15;
+  border: 2px solid #7d684c;
+  box-shadow: 4px 4px 0 #0b0806;
+  padding: 14px;
+}
+
+.evo-card.is-upgraded {
+  animation: evoFlash 0.55s ease;
+}
+
+@keyframes evoFlash {
+  0% {
+    border-color: #f3e8d2;
+    background-color: #3d4d28;
+  }
+  100% {
+    border-color: #7d684c;
+    background-color: #221b15;
+  }
+}
+
+.evo-card-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.evo-slot {
+  color: #d99b43;
+}
+
+.evo-level {
+  color: #c9b48e;
+}
+
+.evo-name {
+  font-size: 16px;
+  font-weight: 700;
+  color: #f3e8d2;
+}
+
+.evo-effect {
+  font-size: 12px;
+  color: #c9b48e;
+  line-height: 1.4;
+}
+
+.evo-cost {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: auto;
+  padding-top: 4px;
+}
+
+.cost-chip {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 3px 7px;
+  background-color: #18130f;
+  border: 1px solid #493b2c;
+}
+
+.evo-btn {
+  margin-top: 6px;
+  cursor: pointer;
+  background-color: #7ea142;
+  color: #18130f;
+  border: 2px solid #f3e8d2;
+  box-shadow: 3px 3px 0 #0b0806;
+  padding: 8px 10px;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.evo-btn:hover:not(:disabled) {
+  background-color: #97bd54;
+}
+
+.evo-btn:disabled {
+  cursor: not-allowed;
+  background-color: #2b2119;
+  color: #7d684c;
+  border-color: #493b2c;
+  box-shadow: none;
+}

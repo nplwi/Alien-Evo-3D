@@ -2,16 +2,17 @@ import './style.css';
 import * as THREE from 'three';
 import { createWorld, getTerrainHeight } from './world.js';
 import { createPlayer, lerpAngle } from './creature.js';
+import { createEvolutionUI } from './ui.js';
 
 const ARENA_RADIUS = 68;
-const MOVE_SPEED = 12;
-const DASH_SPEED = 26;
+const BASE_MOVE_SPEED = 12;
+const BASE_DASH_SPEED = 26;
 const DASH_DURATION = 0.22;
 const DASH_COOLDOWN = 0.85;
 const JUMP_VELOCITY = 11.5;
 const GRAVITY = 28;
 const JUMP_COOLDOWN = 0.45;
-const MAX_HP = 100;
+const BASE_MAX_HP = 100;
 const CAMERA_OFFSET = new THREE.Vector3(0, 11, 17);
 const CAMERA_LOOK_HEIGHT = 1.4;
 
@@ -62,8 +63,8 @@ const dnaPredatorEl = document.getElementById('dna-predator');
 
 // Player progression & vitals state
 const playerState = {
-  hp: MAX_HP,
-  maxHp: MAX_HP,
+  hp: BASE_MAX_HP,
+  maxHp: BASE_MAX_HP,
   dna: {
     basic: 0,
     chitin: 0,
@@ -80,29 +81,51 @@ function updateHud() {
     hpFillEl.style.width = `${pct}%`;
     hpFillEl.classList.toggle('is-low', pct <= 30);
   }
-  if (hpTrackEl) hpTrackEl.setAttribute('aria-valuenow', String(clampedHp));
+  if (hpTrackEl) {
+    hpTrackEl.setAttribute('aria-valuemax', String(playerState.maxHp));
+    hpTrackEl.setAttribute('aria-valuenow', String(clampedHp));
+  }
 
   if (dnaBasicEl) dnaBasicEl.textContent = String(playerState.dna.basic);
   if (dnaChitinEl) dnaChitinEl.textContent = String(playerState.dna.chitin);
   if (dnaPredatorEl) dnaPredatorEl.textContent = String(playerState.dna.predator);
 }
 
+const evolutionUI = createEvolutionUI({
+  player,
+  playerState,
+  baseMaxHp: BASE_MAX_HP,
+  onHudUpdate: updateHud,
+});
+
 updateHud();
 
-// Input state (WASD + Arrow keys + Space + Shift Dash)
+// Input state (WASD + Arrow keys + Space + Shift Dash + E Cocoon)
 const keys = new Set();
 let jumpQueued = false;
 let dashQueued = false;
 
 window.addEventListener('keydown', (event) => {
+  if (event.code === 'KeyE' && !event.repeat) {
+    event.preventDefault();
+    keys.clear();
+    evolutionUI.toggle();
+    return;
+  }
+
+  if (event.code === 'Escape' && evolutionUI.isOpen()) {
+    event.preventDefault();
+    evolutionUI.close();
+    return;
+  }
+
+  if (evolutionUI.isOpen()) return;
+
   if (event.code === 'Space') {
     event.preventDefault();
     if (!event.repeat) jumpQueued = true;
   }
-  if (
-    (event.code === 'ShiftLeft' || event.code === 'ShiftRight' || event.code === 'KeyE') &&
-    !event.repeat
-  ) {
+  if ((event.code === 'ShiftLeft' || event.code === 'ShiftRight') && !event.repeat) {
     dashQueued = true;
   }
   keys.add(event.code);
@@ -153,6 +176,18 @@ function updatePlayer(delta) {
   if (dashTimer > 0) dashTimer = Math.max(0, dashTimer - delta);
   if (invulnTimer > 0) invulnTimer = Math.max(0, invulnTimer - delta);
 
+  // Passive HP regeneration from Bioluminescence mutation
+  if (player.stats.hpRegenPerSec > 0 && playerState.hp < playerState.maxHp) {
+    const prevRounded = Math.round(playerState.hp);
+    playerState.hp = Math.min(
+      playerState.maxHp,
+      playerState.hp + player.stats.hpRegenPerSec * delta
+    );
+    if (Math.round(playerState.hp) !== prevRounded) {
+      updateHud();
+    }
+  }
+
   let inputX = 0;
   let inputZ = 0;
 
@@ -183,14 +218,16 @@ function updatePlayer(delta) {
   }
   dashQueued = false;
 
+  const moveSpeed = BASE_MOVE_SPEED + player.stats.moveSpeedBonus;
+  const dashSpeed = BASE_DASH_SPEED + player.stats.dashSpeedBonus;
   const isDashing = dashTimer > 0;
   const speedMultiplier = isGrounded ? 1 : 0.92;
   const activeVelX = isDashing
-    ? dashDir.x * DASH_SPEED
-    : moveDir.x * MOVE_SPEED * speedMultiplier;
+    ? dashDir.x * dashSpeed
+    : moveDir.x * moveSpeed * speedMultiplier;
   const activeVelZ = isDashing
-    ? dashDir.z * DASH_SPEED
-    : moveDir.z * MOVE_SPEED * speedMultiplier;
+    ? dashDir.z * dashSpeed
+    : moveDir.z * moveSpeed * speedMultiplier;
 
   const nextX = player.group.position.x + (activeVelX + playerKnockback.x) * delta;
   const nextZ = player.group.position.z + (activeVelZ + playerKnockback.z) * delta;
@@ -262,7 +299,8 @@ function handleCollectDna({ type, amount, heal }) {
 function handlePlayerHit(damage, pushDir) {
   if (invulnTimer > 0) return;
 
-  playerState.hp = Math.max(0, playerState.hp - damage);
+  const reducedDamage = Math.max(1, Math.round(damage * (1 - player.stats.damageReduction)));
+  playerState.hp = Math.max(0, playerState.hp - reducedDamage);
   invulnTimer = 0.65;
   playerKnockback.copy(pushDir).multiplyScalar(14);
 
@@ -283,21 +321,31 @@ function animate() {
   const delta = Math.min(clock.getDelta(), 0.1);
   const elapsed = clock.elapsedTime;
 
-  const { speedRatio, isDashing, hasInput } = updatePlayer(delta);
-  player.update(elapsed, delta, {
-    speedRatio,
-    isGrounded,
-    verticalVelocity,
-  });
+  if (!evolutionUI.isOpen()) {
+    const { speedRatio, isDashing, hasInput } = updatePlayer(delta);
+    player.update(elapsed, delta, {
+      speedRatio,
+      isGrounded,
+      verticalVelocity,
+    });
 
-  world.update(elapsed, delta, {
-    position: player.group.position,
-    isAttacking: isDashing || hasInput,
-    attackDamage: isDashing ? 24 : 12,
-    isInvulnerable: invulnTimer > 0 || isDashing,
-    onCollectDna: handleCollectDna,
-    onPlayerHit: handlePlayerHit,
-  });
+    const baseAttack = isDashing ? 24 : 12;
+    world.update(elapsed, delta, {
+      position: player.group.position,
+      isAttacking: isDashing || hasInput,
+      attackDamage: baseAttack + player.stats.attackBonus,
+      isInvulnerable: invulnTimer > 0 || isDashing,
+      onCollectDna: handleCollectDna,
+      onPlayerHit: handlePlayerHit,
+    });
+  } else {
+    // Keep gentle idle breathing while paused in Cocoon
+    player.update(elapsed, delta, {
+      speedRatio: 0,
+      isGrounded: true,
+      verticalVelocity: 0,
+    });
+  }
 
   updateCamera(delta);
   renderer.render(scene, camera);
