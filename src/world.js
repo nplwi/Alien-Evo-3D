@@ -54,6 +54,19 @@ const TRIBAL_VILLAGES = [
 const RAIDER_CITY_CENTER = { x: 105, z: 70 };
 const CYBER_CITY_CENTER = { x: -100, z: 85 };
 
+function getLeaderAnchor(planet) {
+  if (planet.civilization === 'tribal') {
+    return { x: TRIBAL_VILLAGES[0].x, z: TRIBAL_VILLAGES[0].z - 7 };
+  }
+  if (planet.civilization === 'raider') {
+    return { x: RAIDER_CITY_CENTER.x, z: RAIDER_CITY_CENTER.z - 6 };
+  }
+  if (planet.civilization === 'cyber') {
+    return { x: CYBER_CITY_CENTER.x, z: CYBER_CITY_CENTER.z - 6 };
+  }
+  return { x: LEADER_SANCTUM_POS.x, z: LEADER_SANCTUM_POS.z };
+}
+
 /**
  * Deterministic seeded PRNG (Mulberry32) for reproducible world generation.
  * @param {number} seed
@@ -869,57 +882,79 @@ export function createWorld(scene) {
       }
     }
 
-    // 3. Leader Sanctum / Fortress Architecture at LEADER_SANCTUM_POS
-    const fortress = new THREE.Group();
-    fortress.position.set(
-      LEADER_SANCTUM_POS.x,
-      getTerrainHeight(LEADER_SANCTUM_POS.x, LEADER_SANCTUM_POS.z),
-      LEADER_SANCTUM_POS.z
-    );
-    const dais = new THREE.Mesh(
-      new THREE.CylinderGeometry(7.2, 8.2, 0.6, 8),
-      civ === 'cyber' ? metalMat : civ === 'raider' ? rustMat : stoneMat
-    );
-    dais.position.y = 0.25;
-    dais.receiveShadow = true;
-    fortress.add(dais);
+    // 3. Leader Headquarters / Fortress Architecture (per civilization)
+    const leaderSpot = getLeaderAnchor(planet);
+    if (civ === 'wild') {
+      const fortress = new THREE.Group();
+      fortress.position.set(
+        leaderSpot.x,
+        getTerrainHeight(leaderSpot.x, leaderSpot.z),
+        leaderSpot.z
+      );
+      const dais = new THREE.Mesh(new THREE.CylinderGeometry(7.2, 8.2, 0.6, 8), stoneMat);
+      dais.position.y = 0.25;
+      dais.receiveShadow = true;
+      fortress.add(dais);
 
-    for (let i = 0; i < 6; i++) {
-      const a = (i / 6) * Math.PI * 2;
-      if (Math.abs(a + Math.PI / 2) < 0.55) continue; // Front entrance facing arena center
-      const px = Math.cos(a) * 6.8;
-      const pz = Math.sin(a) * 6.8;
-      if (civ === 'wild') {
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2;
+        if (Math.abs(a + Math.PI / 2) < 0.55) continue;
+        const px = Math.cos(a) * 6.8;
+        const pz = Math.sin(a) * 6.8;
         const crystal = new THREE.Mesh(new THREE.ConeGeometry(0.9, 5.2, 5), glowMat);
         crystal.position.set(px, 2.5, pz);
         crystal.castShadow = true;
         fortress.add(crystal);
-        addCircleCollider(LEADER_SANCTUM_POS.x + px, LEADER_SANCTUM_POS.z + pz, 1.0, 'planet');
-      } else if (civ === 'tribal') {
-        const totem = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.6, 4.8, 6), boneMat);
-        totem.position.set(px, 2.4, pz);
-        totem.castShadow = true;
-        fortress.add(totem);
-        addCircleCollider(LEADER_SANCTUM_POS.x + px, LEADER_SANCTUM_POS.z + pz, 0.75, 'planet');
-      } else if (civ === 'raider') {
-        const wall = new THREE.Mesh(new THREE.BoxGeometry(2.6, 4.2, 1.0), rustMat);
-        wall.position.set(px, 2.1, pz);
-        wall.rotation.y = -a + Math.PI / 2;
-        wall.castShadow = true;
-        fortress.add(wall);
-        addBoxCollider(LEADER_SANCTUM_POS.x + px, LEADER_SANCTUM_POS.z + pz, 2.2, 2.2, 'planet');
-      } else {
-        const pylon = new THREE.Mesh(new THREE.BoxGeometry(1.1, 6.2, 1.1), metalMat);
-        pylon.position.set(px, 3.1, pz);
-        pylon.castShadow = true;
-        fortress.add(pylon);
-        const cap = new THREE.Mesh(new THREE.OctahedronGeometry(0.5, 0), glowMat);
-        cap.position.set(px, 6.6, pz);
-        fortress.add(cap);
-        addBoxCollider(LEADER_SANCTUM_POS.x + px, LEADER_SANCTUM_POS.z + pz, 1.3, 1.3, 'planet');
+        addCircleCollider(leaderSpot.x + px, leaderSpot.z + pz, 1.0, 'planet');
       }
+      planetThemeGroup.add(fortress);
+    } else if (civ === 'tribal') {
+      // Grand Chieftain Hall behind leaderSpot
+      const hqX = leaderSpot.x;
+      const hqZ = leaderSpot.z - 12;
+      const hq = new THREE.Group();
+      hq.position.set(hqX, getTerrainHeight(hqX, hqZ), hqZ);
+      const hall = new THREE.Mesh(new THREE.ConeGeometry(5.2, 6.4, 7), accentMat);
+      hall.position.y = 3.2;
+      hall.castShadow = true;
+      hq.add(hall);
+      const crown = new THREE.Mesh(new THREE.OctahedronGeometry(1.1, 0), glowMat);
+      crown.position.y = 6.8;
+      hq.add(crown);
+      planetThemeGroup.add(hq);
+      addCircleCollider(hqX, hqZ, 5.0, 'planet');
+    } else if (civ === 'raider') {
+      // Raider Command Fortress behind leaderSpot
+      const hqX = leaderSpot.x;
+      const hqZ = leaderSpot.z - 11;
+      const hq = new THREE.Group();
+      hq.position.set(hqX, getTerrainHeight(hqX, hqZ), hqZ);
+      const keep = new THREE.Mesh(new THREE.BoxGeometry(8.2, 6.4, 6.4), rustMat);
+      keep.position.y = 3.2;
+      keep.castShadow = true;
+      hq.add(keep);
+      const battlement = new THREE.Mesh(new THREE.BoxGeometry(8.8, 1.0, 7.0), stoneMat);
+      battlement.position.y = 6.6;
+      hq.add(battlement);
+      planetThemeGroup.add(hq);
+      addBoxCollider(hqX, hqZ, 8.4, 6.6, 'planet');
+    } else {
+      // Cyber Grand Citadel Building behind leaderSpot
+      const hqX = leaderSpot.x;
+      const hqZ = leaderSpot.z - 11;
+      const hq = new THREE.Group();
+      hq.position.set(hqX, getTerrainHeight(hqX, hqZ), hqZ);
+      const tower = new THREE.Mesh(new THREE.BoxGeometry(8.0, 14.0, 8.0), metalMat);
+      tower.position.y = 7.0;
+      tower.castShadow = true;
+      hq.add(tower);
+      const halo = new THREE.Mesh(new THREE.TorusGeometry(4.8, 0.35, 5, 12), glowMat);
+      halo.rotation.x = Math.PI / 2;
+      halo.position.y = 11.5;
+      hq.add(halo);
+      planetThemeGroup.add(hq);
+      addBoxCollider(hqX, hqZ, 8.2, 8.2, 'planet');
     }
-    planetThemeGroup.add(fortress);
   }
 
   function applyPlanet(planetIndex, planetStatus = null) {
@@ -1998,6 +2033,68 @@ function createEcosystem(
     enemies.push(citizen);
   }
 
+  function buildSpecialLeaderMesh(civ, raceId) {
+    const info = buildRaceHumanoidMesh(raceId, 1.95);
+    const g = info.group;
+    const goldMat = new THREE.MeshStandardMaterial({
+      color: 0xd9b84a,
+      emissive: 0x6b5314,
+      emissiveIntensity: 0.4,
+      flatShading: true,
+    });
+    const weaponMat = new THREE.MeshStandardMaterial({
+      color: 0x4a4240,
+      metalness: 0.65,
+      roughness: 0.35,
+      flatShading: true,
+    });
+
+    if (civ === 'tribal') {
+      // Bone/feather crown + dorsal totem + giant warclub
+      for (let i = -2; i <= 2; i++) {
+        const feather = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.42, 4), goldMat);
+        feather.position.set(i * 0.12, 2.02, -0.05);
+        feather.rotation.z = -i * 0.2;
+        g.add(feather);
+      }
+      const club = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.06, 1.4, 5), weaponMat);
+      club.position.set(0.65, 1.15, 0.35);
+      club.rotation.x = 0.65;
+      g.add(club);
+    } else if (civ === 'raider') {
+      // Heavy asymmetric shoulder pauldrons + massive cleaver
+      const pauldronL = new THREE.Mesh(new THREE.DodecahedronGeometry(0.32, 0), weaponMat);
+      pauldronL.position.set(-0.52, 1.42, 0);
+      g.add(pauldronL);
+      const pauldronR = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.52, 4), goldMat);
+      pauldronR.position.set(0.54, 1.48, 0);
+      g.add(pauldronR);
+      const blade = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.55, 0.34), weaponMat);
+      blade.position.set(0.68, 1.15, 0.45);
+      blade.rotation.x = 0.7;
+      g.add(blade);
+    } else {
+      // Cyber: Glowing energy halo + dual shoulder laser emitters
+      const haloMat = new THREE.MeshStandardMaterial({
+        color: 0x76c7c0,
+        emissive: 0x76c7c0,
+        emissiveIntensity: 0.95,
+        flatShading: true,
+      });
+      const halo = new THREE.Mesh(new THREE.TorusGeometry(0.52, 0.06, 5, 12), haloMat);
+      halo.rotation.x = Math.PI / 2;
+      halo.position.y = 2.15;
+      g.add(halo);
+      for (const side of [-1, 1]) {
+        const emitter = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.2, 0.48), haloMat);
+        emitter.position.set(side * 0.52, 1.45, 0.18);
+        g.add(emitter);
+      }
+    }
+
+    return info;
+  }
+
   function setPlanet(planet, planetStatus = null) {
     activePlanetCiv = planet.civilization;
     const showMerchant = planet.civilization === 'tribal' || planet.civilization === 'cyber';
@@ -2044,12 +2141,20 @@ function createEcosystem(
     scene.remove(planetLeader.group);
     const leaderVisual =
       !isWild && planet.dominantRace
-        ? buildRaceHumanoidMesh(planet.dominantRace, 1.55)
+        ? buildSpecialLeaderMesh(planet.civilization, planet.dominantRace)
         : createAlphaBossMesh();
     if (isWild) leaderVisual.group.scale.setScalar(0.85);
     scene.add(leaderVisual.group);
     planetLeader.group = leaderVisual.group;
     planetLeader.flashMaterials = leaderVisual.flashMaterials;
+    planetLeader.civ = planet.civilization;
+    planetLeader.skillCooldown = 2.5;
+    planetLeader.hoverCooldown = 5.0;
+    planetLeader.hoverTimer = 0;
+
+    const leaderSpot = getLeaderAnchor(planet);
+    planetLeader.homePos.set(leaderSpot.x, leaderSpot.z);
+    planetLeader.waypoint.set(leaderSpot.x, leaderSpot.z);
 
     planetLeader.leaderName = isWild
       ? `Apex Alpha ${planet.name}`
@@ -2070,9 +2175,9 @@ function createEcosystem(
     planetLeader.active = true;
     planetLeader.group.visible = true;
     planetLeader.group.position.set(
-      LEADER_SANCTUM_POS.x,
-      getTerrainHeight(LEADER_SANCTUM_POS.x, LEADER_SANCTUM_POS.z),
-      LEADER_SANCTUM_POS.z
+      leaderSpot.x,
+      getTerrainHeight(leaderSpot.x, leaderSpot.z),
+      leaderSpot.z
     );
 
     for (let i = 0; i < leaderGuards.length; i++) {
@@ -2084,15 +2189,15 @@ function createEcosystem(
         g.group = gVisual.group;
         g.flashMaterials = gVisual.flashMaterials;
       }
+      const gx = leaderSpot.x + (i === 0 ? -4.2 : 4.2);
+      const gz = leaderSpot.z - 2.2;
+      g.homePos.set(gx, gz);
+      g.waypoint.set(gx, gz);
       g.active = !isWild && !alreadyOwned;
       g.group.visible = g.active;
       g.hp = Math.round(g.baseMaxHp * tierMultiplier);
       g.maxHp = g.hp;
-      g.group.position.set(
-        g.homePos.x,
-        getTerrainHeight(g.homePos.x, g.homePos.y),
-        g.homePos.y
-      );
+      g.group.position.set(gx, getTerrainHeight(gx, gz), gz);
     }
 
     // Populate Tribal villages, Raider city, or Cyber city with dominantRace humanoids
@@ -2720,6 +2825,50 @@ function createEcosystem(
         const dz = playerPos.z - pos.z;
         const distToPlayer = Math.hypot(dx, dz);
 
+        // Cyber Planet Leader active combat skills (Ranged Laser Beam + Aerial Hover)
+        if (
+          enemy.kind === 'planet_leader' &&
+          enemy.civ === 'cyber' &&
+          planetLeader.provoked &&
+          !planetLeader.conquered
+        ) {
+          if (enemy.hoverTimer > 0) enemy.hoverTimer = Math.max(0, enemy.hoverTimer - delta);
+          enemy.hoverCooldown -= delta;
+          if (enemy.hoverCooldown <= 0) {
+            enemy.hoverCooldown = 6.5;
+            enemy.hoverTimer = 2.4;
+          }
+
+          enemy.skillCooldown -= delta;
+          if (enemy.skillCooldown <= 0 && distToPlayer < 26 && distToPlayer > 0.1) {
+            enemy.skillCooldown = 3.4;
+            const range = 26;
+            const beamGeo = new THREE.CylinderGeometry(0.18, 0.3, range, 6);
+            beamGeo.rotateX(Math.PI / 2);
+            const beamMat = new THREE.MeshBasicMaterial({
+              color: 0xe84a27,
+              transparent: true,
+              opacity: 0.9,
+            });
+            const beamMesh = new THREE.Mesh(beamGeo, beamMat);
+            const dirX = dx / distToPlayer;
+            const dirZ = dz / distToPlayer;
+            beamMesh.position.set(
+              pos.x + dirX * range * 0.5,
+              pos.y + 1.8,
+              pos.z + dirZ * range * 0.5
+            );
+            beamMesh.rotation.y = Math.atan2(dirX, dirZ);
+            scene.add(beamMesh);
+            activeBeams.push({ mesh: beamMesh, mat: beamMat, life: 0.24 });
+
+            if (!isInvulnerable && distToPlayer < range) {
+              tmpDir.set(dirX, 0, dirZ);
+              onPlayerHit(Math.round(enemy.damage * 0.85), tmpDir);
+            }
+          }
+        }
+
         // Dynamic despawn/respawn when procedural species is far from player
         if (enemy.kind === 'procedural' && distToPlayer > 78) {
           const nextSp = speciesCatalog[Math.floor(rng() * speciesCatalog.length)];
@@ -2815,8 +2964,11 @@ function createEcosystem(
 
         resolveCollision(pos, enemy.hitRadius ? enemy.hitRadius * 0.6 : 0.85);
 
+        const hoverOffset =
+          enemy.kind === 'planet_leader' && enemy.hoverTimer > 0 ? 3.0 : 0;
         pos.y =
           getTerrainHeight(pos.x, pos.z) +
+          hoverOffset +
           Math.abs(Math.sin(elapsed * (enemy.kind === 'predator' ? 11 : 6) + enemy.animPhase)) *
             (enemy.kind === 'predator' ? 0.14 : 0.05);
 
