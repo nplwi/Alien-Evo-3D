@@ -347,6 +347,305 @@ export function createWorld(scene) {
   // Warp Gate / Ark Organik at northern edge
   const warpGate = buildWarpGate(scene);
 
+  // Dynamic per-planet themed architecture, props, landmarks, & Leader Fortress
+  const planetThemeGroup = new THREE.Group();
+  scene.add(planetThemeGroup);
+  const hoverPatrolProps = [];
+
+  function clearGroupRecursive(grp) {
+    while (grp.children.length > 0) {
+      grp.remove(grp.children[0]);
+    }
+    hoverPatrolProps.length = 0;
+  }
+
+  function rebuildPlanetArchitecture(planet) {
+    clearGroupRecursive(planetThemeGroup);
+    const themeRng = createRng(planet.seed + 777);
+    const civ = planet.civilization;
+    const pal = planet.palette;
+
+    const stoneMat = new THREE.MeshStandardMaterial({
+      color: pal.ochre,
+      roughness: 0.9,
+      flatShading: true,
+    });
+    const accentMat = new THREE.MeshStandardMaterial({
+      color: pal.terracotta,
+      roughness: 0.8,
+      flatShading: true,
+    });
+    const glowMat = new THREE.MeshStandardMaterial({
+      color: pal.capGlow,
+      emissive: pal.capGlow,
+      emissiveIntensity: 0.85,
+      flatShading: true,
+    });
+    const boneMat = new THREE.MeshStandardMaterial({
+      color: 0xcbb99e,
+      roughness: 0.82,
+      flatShading: true,
+    });
+    const rustMat = new THREE.MeshStandardMaterial({
+      color: 0x6b3a28,
+      metalness: 0.45,
+      roughness: 0.72,
+      flatShading: true,
+    });
+    const metalMat = new THREE.MeshStandardMaterial({
+      color: 0x5c6670,
+      metalness: 0.76,
+      roughness: 0.28,
+      flatShading: true,
+    });
+
+    // 1. Build 2 Tall Landmarks visible from afar
+    const landmarkSpots = [
+      { x: 95, z: -105 },
+      { x: -115, z: 75 },
+    ];
+    for (let i = 0; i < landmarkSpots.length; i++) {
+      const { x, z } = landmarkSpots[i];
+      const lm = new THREE.Group();
+      lm.position.set(x, getTerrainHeight(x, z), z);
+
+      if (civ === 'wild') {
+        // Colossal Crystal Spire or World-Spore Tree
+        if (i === 0) {
+          const trunk = new THREE.Mesh(new THREE.CylinderGeometry(1.8, 3.6, 20, 7), stoneMat);
+          trunk.position.y = 10;
+          trunk.castShadow = true;
+          lm.add(trunk);
+          const cap = new THREE.Mesh(new THREE.ConeGeometry(11, 8, 8), glowMat);
+          cap.position.y = 22;
+          cap.castShadow = true;
+          lm.add(cap);
+        } else {
+          const crystal = new THREE.Mesh(new THREE.ConeGeometry(4.5, 32, 6), glowMat);
+          crystal.position.y = 15;
+          crystal.rotation.z = 0.08;
+          crystal.castShadow = true;
+          lm.add(crystal);
+        }
+      } else if (civ === 'tribal') {
+        // Grand Tribal Totem Spire & Elder Canopy
+        const pole = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 2.4, 28, 6), stoneMat);
+        pole.position.y = 14;
+        pole.castShadow = true;
+        lm.add(pole);
+        for (let t = 0; t < 3; t++) {
+          const ring = new THREE.Mesh(new THREE.BoxGeometry(5.5 - t, 2.2, 5.5 - t), boneMat);
+          ring.position.y = 10 + t * 6.5;
+          lm.add(ring);
+        }
+        const crown = new THREE.Mesh(new THREE.OctahedronGeometry(2.6, 0), glowMat);
+        crown.position.y = 29.5;
+        lm.add(crown);
+      } else if (civ === 'raider') {
+        // Rusted Iron Citadel Spire / Crashed Dreadnought Fin
+        const fin = new THREE.Mesh(new THREE.BoxGeometry(3.2, 30, 8.5), rustMat);
+        fin.position.y = 14;
+        fin.rotation.z = i === 0 ? 0.12 : -0.15;
+        fin.castShadow = true;
+        lm.add(fin);
+        const beacon = new THREE.Mesh(new THREE.ConeGeometry(2.2, 4.5, 5), glowMat);
+        beacon.position.y = 29;
+        lm.add(beacon);
+      } else {
+        // Cyber Monolith & Orbital Relay Spire
+        const tower = new THREE.Mesh(new THREE.BoxGeometry(5.2, 34, 5.2), metalMat);
+        tower.position.y = 17;
+        tower.castShadow = true;
+        lm.add(tower);
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(4.2, 0.45, 5, 10), glowMat);
+        ring.rotation.x = Math.PI / 2;
+        ring.position.y = 28;
+        lm.add(ring);
+      }
+      planetThemeGroup.add(lm);
+    }
+
+    // 2. Scatter 42 themed civilization/biome props across the map
+    for (let i = 0; i < 42; i++) {
+      const a = themeRng() * Math.PI * 2;
+      const d = 38 + themeRng() * 175;
+      const px = Math.cos(a) * d;
+      const pz = Math.sin(a) * d;
+      const py = getTerrainHeight(px, pz);
+
+      const prop = new THREE.Group();
+      prop.position.set(px, py, pz);
+      prop.rotation.y = themeRng() * Math.PI * 2;
+
+      if (civ === 'wild') {
+        const roll = themeRng();
+        if (roll < 0.35) {
+          // Meteor Crater ring
+          for (let s = 0; s < 6; s++) {
+            const sa = (s / 6) * Math.PI * 2;
+            const slab = new THREE.Mesh(new THREE.DodecahedronGeometry(1.1, 0), stoneMat);
+            slab.position.set(Math.cos(sa) * 3.2, 0.3, Math.sin(sa) * 3.2);
+            slab.scale.set(1.3, 0.5, 1.1);
+            prop.add(slab);
+          }
+        } else if (roll < 0.7) {
+          // Ancient Giant Ribcage Skeleton
+          for (let r = 0; r < 3; r++) {
+            const rib = new THREE.Mesh(new THREE.TorusGeometry(2.1, 0.22, 5, 8, Math.PI), boneMat);
+            rib.position.set(0, 0.2, -1.6 + r * 1.6);
+            rib.castShadow = true;
+            prop.add(rib);
+          }
+        } else {
+          // Giant Spore Mushroom / Natural Crystal Cluster
+          const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.65, 3.6, 6), stoneMat);
+          stem.position.y = 1.8;
+          prop.add(stem);
+          const cap = new THREE.Mesh(new THREE.ConeGeometry(2.2, 1.6, 7), glowMat);
+          cap.position.y = 4.0;
+          prop.add(cap);
+        }
+      } else if (civ === 'tribal') {
+        const roll = themeRng();
+        if (roll < 0.4) {
+          // Organic Tent & Campfire
+          const tent = new THREE.Mesh(new THREE.ConeGeometry(2.2, 2.8, 6), accentMat);
+          tent.position.y = 1.4;
+          tent.castShadow = true;
+          prop.add(tent);
+          const fire = new THREE.Mesh(new THREE.OctahedronGeometry(0.4, 0), glowMat);
+          fire.position.set(2.5, 0.45, 0);
+          prop.add(fire);
+        } else if (roll < 0.75) {
+          // Bone/Wood Totem & Thorn Fence
+          const totem = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.45, 4.0, 5), boneMat);
+          totem.position.y = 2.0;
+          totem.castShadow = true;
+          prop.add(totem);
+        } else {
+          // Primitive Watchtower
+          const base = new THREE.Mesh(new THREE.CylinderGeometry(0.8, 1.2, 5.0, 5), stoneMat);
+          base.position.y = 2.5;
+          base.castShadow = true;
+          prop.add(base);
+        }
+      } else if (civ === 'raider') {
+        const roll = themeRng();
+        if (roll < 0.35) {
+          // Crashed Ship Hull Wreckage
+          const hull = new THREE.Mesh(new THREE.BoxGeometry(2.8, 1.8, 5.5), rustMat);
+          hull.position.y = 0.8;
+          hull.rotation.set(0.18, 0, 0.28);
+          hull.castShadow = true;
+          prop.add(hull);
+        } else if (roll < 0.7) {
+          // Spiked Iron Barricade
+          for (let s = -1; s <= 1; s++) {
+            const spike = new THREE.Mesh(new THREE.ConeGeometry(0.35, 2.6, 4), rustMat);
+            spike.position.set(s * 1.1, 1.1, 0);
+            spike.rotation.x = 0.35;
+            spike.castShadow = true;
+            prop.add(spike);
+          }
+        } else {
+          // Fire Beacon Tower
+          const tower = new THREE.Mesh(new THREE.BoxGeometry(1.6, 4.8, 1.6), rustMat);
+          tower.position.y = 2.4;
+          tower.castShadow = true;
+          prop.add(tower);
+          const flame = new THREE.Mesh(new THREE.ConeGeometry(0.6, 1.2, 5), glowMat);
+          flame.position.y = 5.2;
+          prop.add(flame);
+        }
+      } else {
+        // Cyber
+        const roll = themeRng();
+        if (roll < 0.35) {
+          // Lab Dome & Illuminated Walkway
+          const dome = new THREE.Mesh(
+            new THREE.SphereGeometry(2.2, 8, 6, 0, Math.PI * 2, 0, Math.PI / 2),
+            metalMat
+          );
+          dome.castShadow = true;
+          prop.add(dome);
+          const strip = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.08, 5.5), glowMat);
+          strip.position.set(0, 0.05, 3.8);
+          prop.add(strip);
+        } else if (roll < 0.7) {
+          // Geometric Tower & Satellite Dish
+          const bldg = new THREE.Mesh(new THREE.BoxGeometry(2.4, 6.2, 2.4), metalMat);
+          bldg.position.y = 3.1;
+          bldg.castShadow = true;
+          prop.add(bldg);
+          const dish = new THREE.Mesh(new THREE.ConeGeometry(1.1, 0.8, 6), glowMat);
+          dish.position.set(0, 6.6, 0);
+          dish.rotation.x = 0.6;
+          prop.add(dish);
+        } else {
+          // Energy Gate + Hovering Patrol Drone Prop
+          const drone = new THREE.Mesh(new THREE.OctahedronGeometry(0.55, 0), glowMat);
+          drone.position.y = 3.4;
+          prop.add(drone);
+          hoverPatrolProps.push({
+            mesh: drone,
+            baseY: 3.4,
+            phase: themeRng() * Math.PI * 2,
+          });
+        }
+      }
+
+      planetThemeGroup.add(prop);
+    }
+
+    // 3. Leader Sanctum / Fortress Architecture at LEADER_SANCTUM_POS
+    const fortress = new THREE.Group();
+    fortress.position.set(
+      LEADER_SANCTUM_POS.x,
+      getTerrainHeight(LEADER_SANCTUM_POS.x, LEADER_SANCTUM_POS.z),
+      LEADER_SANCTUM_POS.z
+    );
+    const dais = new THREE.Mesh(
+      new THREE.CylinderGeometry(7.2, 8.2, 0.6, 8),
+      civ === 'cyber' ? metalMat : civ === 'raider' ? rustMat : stoneMat
+    );
+    dais.position.y = 0.25;
+    dais.receiveShadow = true;
+    fortress.add(dais);
+
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      if (Math.abs(a + Math.PI / 2) < 0.55) continue; // Front entrance facing arena center
+      const px = Math.cos(a) * 6.8;
+      const pz = Math.sin(a) * 6.8;
+      if (civ === 'wild') {
+        const crystal = new THREE.Mesh(new THREE.ConeGeometry(0.9, 5.2, 5), glowMat);
+        crystal.position.set(px, 2.5, pz);
+        crystal.castShadow = true;
+        fortress.add(crystal);
+      } else if (civ === 'tribal') {
+        const totem = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.6, 4.8, 6), boneMat);
+        totem.position.set(px, 2.4, pz);
+        totem.castShadow = true;
+        fortress.add(totem);
+      } else if (civ === 'raider') {
+        const wall = new THREE.Mesh(new THREE.BoxGeometry(2.6, 4.2, 1.0), rustMat);
+        wall.position.set(px, 2.1, pz);
+        wall.rotation.y = -a + Math.PI / 2;
+        wall.castShadow = true;
+        fortress.add(wall);
+      } else {
+        const pylon = new THREE.Mesh(new THREE.BoxGeometry(1.1, 6.2, 1.1), metalMat);
+        pylon.position.set(px, 3.1, pz);
+        pylon.castShadow = true;
+        fortress.add(pylon);
+        const cap = new THREE.Mesh(new THREE.OctahedronGeometry(0.5, 0), glowMat);
+        cap.position.set(px, 6.6, pz);
+        fortress.add(cap);
+      }
+    }
+    planetThemeGroup.add(fortress);
+  }
+
   function applyPlanet(planetIndex, planetStatus = null) {
     const planet = GALAXY_PLANETS[planetIndex % GALAXY_PLANETS.length];
     const pal = planet.palette;
@@ -377,6 +676,7 @@ export function createWorld(scene) {
     }
     colors.needsUpdate = true;
 
+    rebuildPlanetArchitecture(planet);
     ecosystem.setPlanet(planet, planetStatus);
     return planet;
   }
@@ -390,6 +690,11 @@ export function createWorld(scene) {
         const item = swayProps[i];
         item.mesh.rotation.z =
           item.baseRotZ + Math.sin(elapsed * item.speed + item.phase) * 0.025;
+      }
+      for (let i = 0; i < hoverPatrolProps.length; i++) {
+        const h = hoverPatrolProps[i];
+        h.mesh.position.y = h.baseY + Math.sin(elapsed * 2.5 + h.phase) * 0.45;
+        h.mesh.rotation.y += delta * 1.4;
       }
       if (playerContext && playerContext.position) {
         const px = playerContext.position.x;
@@ -1253,26 +1558,6 @@ function createEcosystem(scene, rng) {
     };
     assignProceduralSpecies(slot, species, null);
     enemies.push(slot);
-  }
-
-  // Leader Sanctum Platform at southern citadel
-  {
-    const sanctum = new THREE.Group();
-    sanctum.position.set(
-      LEADER_SANCTUM_POS.x,
-      getTerrainHeight(LEADER_SANCTUM_POS.x, LEADER_SANCTUM_POS.z),
-      LEADER_SANCTUM_POS.z
-    );
-    const platMat = new THREE.MeshStandardMaterial({
-      color: PALETTE.rockDark,
-      roughness: 0.85,
-      flatShading: true,
-    });
-    const dais = new THREE.Mesh(new THREE.CylinderGeometry(5.5, 6.4, 0.5, 8), platMat);
-    dais.position.y = 0.2;
-    dais.receiveShadow = true;
-    sanctum.add(dais);
-    scene.add(sanctum);
   }
 
   // Planet Leader & 2 Guard slots
