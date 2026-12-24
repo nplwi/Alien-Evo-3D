@@ -8,7 +8,7 @@ const ATTACH_BIOMASS_COST = 2;
 /**
  * Creates and manages the Spore-style Free-Form Creature Editor modal UI.
  */
-export function createEvolutionUI({ player, playerState, baseMaxHp, onHudUpdate, onSave }) {
+export function createEvolutionUI({ player, playerState, baseMaxHp, onHudUpdate, onSave, onSfx }) {
   const modal = document.getElementById('cocoon-modal');
   const feedbackEl = document.getElementById('cocoon-feedback');
   const noteEl = document.getElementById('cocoon-stage2-note');
@@ -134,6 +134,7 @@ export function createEvolutionUI({ player, playerState, baseMaxHp, onHudUpdate,
       selectedAttId = created.id;
       syncPlayerStatsAndSave();
       refresh();
+      if (onSfx) onSfx('splice');
       showFeedback(`DITEMPEL: ${created.speciesName.toUpperCase()} (${created.traitName.toUpperCase()})`);
     });
   }
@@ -237,6 +238,7 @@ export function createEvolutionUI({ player, playerState, baseMaxHp, onHudUpdate,
         selectedAttId = player.attachments[0]?.id || null;
         syncPlayerStatsAndSave();
         refresh();
+        if (onSfx) onSfx('detach');
         showFeedback('BAGIAN DILEPAS');
       });
     }
@@ -312,6 +314,7 @@ export function createEvolutionUI({ player, playerState, baseMaxHp, onHudUpdate,
     open = nextOpen;
     if (modal) modal.hidden = !open;
     if (openBtn) openBtn.setAttribute('aria-expanded', String(open));
+    if (onSfx) onSfx(open ? 'ui_open' : 'ui_close');
     if (open) {
       initPreview();
       refresh();
@@ -1042,5 +1045,32 @@ export function createLeaderUI({
     isOpen: () => open,
     open: (info) => setOpen(true, info),
     close: () => setOpen(false),
+  };
+}
+
+/**
+ * Manages the Character Status & Behavior Vectors modal ([C] / [Tab]).
+ */
+export function createStatusUI({ onSfx } = {}) {
+  const modal = document.getElementById('status-modal');
+  const openBtn = document.getElementById('btn-status');
+  const closeBtn = document.getElementById('btn-status-close');
+  let open = false;
+
+  function setOpen(nextOpen) {
+    open = nextOpen;
+    if (modal) modal.hidden = !open;
+    if (openBtn) openBtn.setAttribute('aria-expanded', String(open));
+    if (onSfx) onSfx(open ? 'ui_open' : 'ui_close');
+  }
+
+  if (openBtn) openBtn.addEventListener('click', () => setOpen(!open));
+  if (closeBtn) closeBtn.addEventListener('click', () => setOpen(false));
+
+  return {
+    isOpen: () => open,
+    open: () => setOpen(true),
+    close: () => setOpen(false),
+    toggle: () => setOpen(!open),
   };
 }

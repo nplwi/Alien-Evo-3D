@@ -1818,6 +1818,7 @@ function createEcosystem(
 
   let reputationCallback = null;
   let discoverCallback = null;
+  let sfxCallback = null;
   let tierMultiplier = 1;
   let speciesCatalog = generatePlanetSpecies(
     GALAXY_PLANETS[0].seed,
@@ -2307,6 +2308,7 @@ function createEcosystem(
       enemy.active = false;
       enemy.group.visible = false;
       enemy.respawnTimer = enemy.respawnDelay;
+      if (sfxCallback) sfxCallback('kill');
       const dnaScale = tierMultiplier > 1 ? Math.ceil(tierMultiplier) : 1;
       if (onCollectDna) {
         if (enemy.loot) {
@@ -2615,9 +2617,11 @@ function createEcosystem(
         onPlayerHitEnemy,
         onReputationEvent,
         onDiscoverSpecies,
+        onSfx,
       } = playerContext;
       reputationCallback = onReputationEvent || null;
       discoverCallback = onDiscoverSpecies || null;
+      sfxCallback = onSfx || null;
 
       // 0. Update Raider Artifact / Rare DNA Chest
       if (!artifactChest.active) {
@@ -2879,6 +2883,7 @@ function createEcosystem(
             beamMesh.rotation.y = Math.atan2(dirX, dirZ);
             scene.add(beamMesh);
             activeBeams.push({ mesh: beamMesh, mat: beamMat, life: 0.24 });
+            if (sfxCallback) sfxCallback('laser');
 
             if (!isInvulnerable && distToPlayer < range) {
               tmpDir.set(dirX, 0, dirZ);

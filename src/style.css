@@ -22,23 +22,137 @@ canvas {
   height: 100%;
 }
 
-/* Tactile / Editorial High-Contrast HUD */
+/* Tactile / Editorial High-Contrast Compact HUD */
 .hud {
   position: fixed;
-  top: 18px;
-  left: 18px;
+  top: 14px;
+  left: 16px;
   z-index: 10;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
   pointer-events: none;
   user-select: none;
 }
 
 .hud[hidden],
-.hud-controls[hidden],
+.hud-bottom-left[hidden],
+.hud-skill-hotbar[hidden],
 .menu-overlay[hidden] {
   display: none;
+}
+
+.hud-panel {
+  background-color: rgba(24, 19, 15, 0.94);
+  border: 2px solid #d8c5a3;
+  box-shadow: 3px 3px 0 #0b0806;
+  padding: 7px 10px;
+  color: #f3e8d2;
+}
+
+.hud-vitals {
+  min-width: 230px;
+  max-width: 280px;
+}
+
+.hud-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 5px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+
+.hp-track {
+  width: 100%;
+  height: 9px;
+  background-color: #2b2119;
+  border: 1px solid #7d684c;
+  overflow: hidden;
+}
+
+.hud-meta-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  align-items: center;
+  margin-top: 5px;
+  font-size: 10px;
+  font-weight: 700;
+  color: #c9b48e;
+}
+
+.hud-dna-inline {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 5px;
+  padding-top: 4px;
+  border-top: 1px solid #493b2c;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+}
+
+/* Bottom-Center RPG Skill [F] Hotbar */
+.hud-skill-hotbar {
+  position: fixed;
+  bottom: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 12;
+  min-width: 175px;
+  padding: 6px 10px;
+  pointer-events: none;
+  user-select: none;
+}
+
+.hud-skill-hotbar .hud-header {
+  margin-bottom: 4px;
+  font-size: 10px;
+}
+
+/* Bottom-Left Compact Horizontal Dock */
+.hud-bottom-left {
+  position: fixed;
+  bottom: 14px;
+  left: 16px;
+  z-index: 12;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  user-select: none;
+}
+
+.hud-dock {
+  display: flex;
+  gap: 6px;
+}
+
+.dock-btn {
+  cursor: pointer;
+  background-color: #18130f;
+  color: #f3e8d2;
+  border: 2px solid #d8c5a3;
+  box-shadow: 2px 2px 0 #0b0806;
+  padding: 5px 8px;
+  font-family: inherit;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+}
+
+.dock-btn:hover {
+  background-color: #2c381f;
+  border-color: #a8c454;
+}
+
+.hud-guide {
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: #c9b48e;
+  text-shadow: 1px 1px 0 #0b0806;
+  pointer-events: none;
 }
 
 .mode-badge {
@@ -541,7 +655,7 @@ canvas {
 /* Floating DNA & Damage Notifications */
 .toast-container {
   position: fixed;
-  top: 18px;
+  top: 58px;
   right: 18px;
   z-index: 15;
   display: flex;
@@ -854,20 +968,20 @@ canvas {
   width: min(920px, 100%);
 }
 
-/* Compass / Mini-Radar HUD */
+/* Compass / Mini-Radar HUD (Compact) */
 .radar-panel {
   position: fixed;
-  bottom: 16px;
-  right: 18px;
+  bottom: 14px;
+  right: 16px;
   z-index: 10;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 6px;
-  background-color: #18130f;
+  gap: 4px;
+  background-color: rgba(24, 19, 15, 0.94);
   border: 2px solid #d8c5a3;
-  box-shadow: 4px 4px 0 #0b0806;
-  padding: 10px;
+  box-shadow: 3px 3px 0 #0b0806;
+  padding: 7px;
   pointer-events: none;
   user-select: none;
 }
@@ -878,8 +992,8 @@ canvas {
 
 .radar-dial {
   position: relative;
-  width: 112px;
-  height: 112px;
+  width: 86px;
+  height: 86px;
   border-radius: 50%;
   background-color: #221b15;
   border: 2px solid #7d684c;
@@ -926,12 +1040,12 @@ canvas {
 }
 
 .radar-legend {
-  font-size: 10px;
+  font-size: 9px;
   font-weight: 700;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.04em;
   color: #c9b48e;
   text-align: center;
-  line-height: 1.35;
+  line-height: 1.25;
 }
 
 /* Free-Form Creature Editor */
@@ -1057,6 +1171,42 @@ canvas {
 .editor-item.is-selected {
   border-color: #a8c454;
   background-color: #2c381f;
+}
+
+/* Compact Audio Controls */
+.audio-bar {
+  position: fixed;
+  top: 14px;
+  right: 16px;
+  z-index: 35;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  background-color: rgba(24, 19, 15, 0.94);
+  border: 2px solid #7d684c;
+  box-shadow: 2px 2px 0 #0b0806;
+  padding: 4px 6px;
+}
+
+.audio-btn {
+  cursor: pointer;
+  background-color: #221b15;
+  color: #f3e8d2;
+  border: 1px solid #7d684c;
+  padding: 2px 5px;
+  font-family: inherit;
+  font-size: 9px;
+  font-weight: 700;
+}
+
+.audio-btn.is-muted {
+  color: #d45d3b;
+  border-color: #d45d3b;
+}
+
+.audio-slider {
+  width: 36px;
+  accent-color: #a8c454;
 }
 
 .evo-card.is-undiscovered {

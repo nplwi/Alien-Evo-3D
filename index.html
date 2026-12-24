@@ -9,6 +9,14 @@
     <div id="app"></div>
     <div id="damage-flash" class="damage-flash" aria-hidden="true"></div>
 
+    <!-- Compact Audio Controls (BGM & SFX) -->
+    <div id="audio-bar" class="audio-bar" aria-label="Pengaturan Audio">
+      <button id="btn-mute-bgm" class="audio-btn" type="button" title="Toggle BGM">♪ BGM</button>
+      <input id="vol-bgm" class="audio-slider" type="range" min="0" max="1" step="0.05" aria-label="Volume BGM" />
+      <button id="btn-mute-sfx" class="audio-btn" type="button" title="Toggle SFX">SFX</button>
+      <input id="vol-sfx" class="audio-slider" type="range" min="0" max="1" step="0.05" aria-label="Volume SFX" />
+    </div>
+
     <!-- Main Menu Overlay -->
     <section id="main-menu" class="menu-overlay" aria-label="Menu Utama">
       <div class="menu-card">
@@ -42,83 +50,53 @@
       </div>
     </section>
 
-    <!-- Gameplay HUD -->
+    <!-- Compact Top-Left Gameplay HUD (Vitals Only) -->
     <aside id="hud" class="hud" aria-label="Status Organisme" hidden>
       <div class="hud-panel hud-vitals">
         <div class="hud-header">
-          <span class="hud-label">BIOMASSA / HP</span>
           <span id="mode-badge" class="mode-badge">NORMAL</span>
           <span id="hp-value" class="hud-value">100 / 100</span>
         </div>
         <div class="hp-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100">
           <div id="hp-fill" class="hp-fill"></div>
         </div>
-        <div class="evo-title-row">
-          <span class="evo-title-label">JALUR / GELAR:</span>
+        <div class="hud-meta-line">
           <span id="lifepath-badge" class="lifepath-badge">PENGEMBARA</span>
-        </div>
-        <div class="evo-title-row">
-          <span class="evo-title-label">PLANET:</span>
+          <span>·</span>
           <span id="biome-badge" class="evo-title-badge">Veridia Purba</span>
+          <span>·</span>
+          <span id="squad-badge" class="evo-title-badge">0 SQD</span>
         </div>
-        <div class="evo-title-row">
-          <span class="evo-title-label">SQUAD:</span>
-          <span id="squad-badge" class="evo-title-badge">0 PENGIKUT (PWR 0)</span>
+        <div class="hud-dna-inline">
+          <span class="dna-basic">DASAR <strong id="dna-basic">0</strong></span>
+          <span class="dna-chitin">KITIN <strong id="dna-chitin">0</strong></span>
+          <span class="dna-predator">PRED <strong id="dna-predator">0</strong></span>
         </div>
-      </div>
-
-      <div id="skill-panel" class="hud-panel hud-skill">
-        <div class="hud-header">
-          <span id="skill-name" class="hud-label">[F] PULSE SURGE</span>
-          <span id="skill-status" class="skill-status">SIAP</span>
-        </div>
-        <div class="skill-track">
-          <div id="skill-fill" class="skill-fill"></div>
-        </div>
-      </div>
-
-      <div class="hud-panel hud-dna">
-        <div class="dna-item">
-          <span class="dna-tag dna-basic">DASAR</span>
-          <span id="dna-basic" class="dna-count">0</span>
-        </div>
-        <div class="dna-item">
-          <span class="dna-tag dna-chitin">KITIN</span>
-          <span id="dna-chitin" class="dna-count">0</span>
-        </div>
-        <div class="dna-item">
-          <span class="dna-tag dna-predator">PREDATOR</span>
-          <span id="dna-predator" class="dna-count">0</span>
-        </div>
-      </div>
-
-      <button id="btn-cocoon" class="cocoon-toggle" type="button" aria-expanded="false">
-        [E] KOKON / EVOLUSI
-      </button>
-      <button id="btn-bestiary" class="cocoon-toggle bestiary-toggle" type="button" aria-expanded="false">
-        [B] KATALOG SPESIES
-      </button>
-      <button id="btn-galaxy" class="cocoon-toggle galaxy-toggle" type="button" aria-expanded="false">
-        [M] PETA GALAKSI
-      </button>
-
-      <div id="behavior-panel" class="hud-panel hud-behavior">
-        <div class="behavior-title">VEKTOR PERILAKU &amp; TRAIT AKTIF</div>
-        <div id="behavior-bars" class="behavior-bars"></div>
-        <div id="active-traits-list" class="active-traits-list">Trait: Belum ada gen terpasang</div>
       </div>
     </aside>
 
-    <div id="hud-controls" class="hud-controls" aria-hidden="true" hidden>
-      <span>WASD / PANAH: GERAK</span>
-      <span>SPACE: LOMPAT</span>
-      <span>SHIFT: DASH SERANG</span>
-      <span>F: SKILL EVOLUSI</span>
-      <span>E: KOKON</span>
-      <span>B: KATALOG</span>
-      <span>M: GALAKSI</span>
-      <span>G: INTERAKSI</span>
-      <span>H: GERBANG WARP</span>
+    <!-- Bottom-Center RPG Skill [F] Hotbar -->
+    <div id="skill-panel" class="hud-panel hud-skill-hotbar" hidden>
+      <div class="hud-header">
+        <span id="skill-name" class="hud-label">[F] PULSE SURGE</span>
+        <span id="skill-status" class="skill-status">SIAP</span>
+      </div>
+      <div class="skill-track">
+        <div id="skill-fill" class="skill-fill"></div>
+      </div>
+    </div>
+
+    <!-- Bottom-Left Compact Horizontal Dock + Short Guide -->
+    <div id="hud-controls" class="hud-bottom-left" aria-label="Menu Cepat" hidden>
+      <div class="hud-dock">
+        <button id="btn-cocoon" class="dock-btn" type="button" aria-expanded="false">[E] KOKON</button>
+        <button id="btn-bestiary" class="dock-btn" type="button" aria-expanded="false">[B] KATALOG</button>
+        <button id="btn-galaxy" class="dock-btn" type="button" aria-expanded="false">[M] PETA</button>
+        <button id="btn-status" class="dock-btn" type="button" aria-expanded="false">[C] STATUS</button>
+      </div>
+      <div class="hud-guide" aria-hidden="true">
+        WASD Gerak · Space Lompat · Shift Dash · F Skill · G Interaksi · H Warp
+      </div>
     </div>
 
     <!-- Proximity Prompts -->
@@ -338,6 +316,25 @@
 
         <p id="leader-stats-note" class="cocoon-stage2-note"></p>
         <div id="leader-grid" class="cocoon-grid"></div>
+      </div>
+    </section>
+
+    <!-- Character Status & Behavior Modal ([C] / [Tab]) -->
+    <section id="status-modal" class="cocoon-modal" role="dialog" aria-modal="true" aria-labelledby="status-title" hidden>
+      <div class="cocoon-dialog">
+        <header class="cocoon-header">
+          <div>
+            <p class="cocoon-kicker">PROFIL ORGANISME // PAUSE</p>
+            <h2 id="status-title" class="cocoon-title">STATUS KARAKTER &amp; REPUTASI</h2>
+          </div>
+          <button id="btn-status-close" class="cocoon-close" type="button">TUTUP [C]</button>
+        </header>
+
+        <div id="behavior-panel" class="hud-panel hud-behavior">
+          <div class="behavior-title">VEKTOR PERILAKU</div>
+          <div id="behavior-bars" class="behavior-bars"></div>
+          <div id="active-traits-list" class="active-traits-list">Trait Aktif: Belum ada bagian terpasang</div>
+        </div>
       </div>
     </section>
 

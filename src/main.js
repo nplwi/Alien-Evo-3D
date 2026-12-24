@@ -4,6 +4,7 @@ import { createWorld, getTerrainHeight } from './world.js';
 import { GALAXY_PLANETS } from './galaxy.js';
 import { createPlayer, lerpAngle } from './creature.js';
 import { createBehaviorSystem, VECTOR_LABELS } from './behavior.js';
+import { createAudioSystem } from './audio.js';
 import {
   createEvolutionUI,
   createGameMenuUI,
@@ -14,6 +15,7 @@ import {
   createContextualUI,
   createGalaxyUI,
   createLeaderUI,
+  createStatusUI,
 } from './ui.js';
 
 const SAVE_KEY = 'alien-evo-3d-save-v1';
@@ -82,6 +84,59 @@ const dnaChitinEl = document.getElementById('dna-chitin');
 const dnaPredatorEl = document.getElementById('dna-predator');
 
 const notifications = createNotificationFeed();
+const audio = createAudioSystem();
+
+// Unlock Web Audio on first user interaction
+window.addEventListener('pointerdown', () => audio.unlock());
+window.addEventListener('keydown', () => audio.unlock());
+
+// Bind BGM & SFX volume/mute controls
+const muteBgmBtn = document.getElementById('btn-mute-bgm');
+const volBgmSlider = document.getElementById('vol-bgm');
+const muteSfxBtn = document.getElementById('btn-mute-sfx');
+const volSfxSlider = document.getElementById('vol-sfx');
+
+function syncAudioUI() {
+  const s = audio.getSettings();
+  if (muteBgmBtn) {
+    muteBgmBtn.textContent = s.bgmMuted ? '♪ OFF' : '♪ BGM';
+    muteBgmBtn.classList.toggle('is-muted', s.bgmMuted);
+  }
+  if (volBgmSlider) volBgmSlider.value = s.bgmVolume;
+  if (muteSfxBtn) {
+    muteSfxBtn.textContent = s.sfxMuted ? 'SFX OFF' : 'SFX';
+    muteSfxBtn.classList.toggle('is-muted', s.sfxMuted);
+  }
+  if (volSfxSlider) volSfxSlider.value = s.sfxVolume;
+}
+syncAudioUI();
+
+if (muteBgmBtn) {
+  muteBgmBtn.addEventListener('click', () => {
+    audio.unlock();
+    audio.toggleBgmMute();
+    syncAudioUI();
+  });
+}
+if (volBgmSlider) {
+  volBgmSlider.addEventListener('input', (e) => {
+    audio.unlock();
+    audio.setBgmVolume(e.target.value);
+  });
+}
+if (muteSfxBtn) {
+  muteSfxBtn.addEventListener('click', () => {
+    audio.unlock();
+    audio.toggleSfxMute();
+    syncAudioUI();
+  });
+}
+if (volSfxSlider) {
+  volSfxSlider.addEventListener('input', (e) => {
+    audio.unlock();
+    audio.setSfxVolume(e.target.value);
+  });
+}
 
 const playerState = {
   mode: 'normal',
@@ -275,7 +330,7 @@ function updateHud() {
   }
   if (squadBadgeEl) {
     const sq = world.getSquadStats();
-    squadBadgeEl.textContent = `${sq.count} PENGIKUT (PWR ${sq.totalPower})`;
+    squadBadgeEl.textContent = `${sq.count} SQD (${sq.totalPower})`;
   }
   if (skillPanelEl && skillNameEl) {
     skillPanelEl.hidden = false;
@@ -291,7 +346,7 @@ function updateRadar() {
   const px = player.group.position.x;
   const pz = player.group.position.z;
   const radarRange = 140;
-  const dialRadius = 46;
+  const dialRadius = 34;
   const legendParts = [];
 
   for (let i = 0; i < targets.length; i++) {
@@ -303,9 +358,9 @@ function updateRadar() {
     const ratio = dist > 0.01 ? clampedDist / radarRange : 0;
     const angle = Math.atan2(dx, dz);
 
-    // Map world +X right, -Z up on radar dial
-    const mx = 56 + Math.sin(angle) * ratio * dialRadius;
-    const my = 56 - Math.cos(angle) * ratio * dialRadius;
+    // Map world +X right, -Z up on 86px radar dial
+    const mx = 43 + Math.sin(angle) * ratio * dialRadius;
+    const my = 43 - Math.cos(angle) * ratio * dialRadius;
 
     const dot = document.createElement('div');
     dot.className = 'radar-dot';
@@ -343,6 +398,11 @@ const evolutionUI = createEvolutionUI({
   baseMaxHp: BASE_MAX_HP,
   onHudUpdate: updateHud,
   onSave: writeSave,
+  onSfx: (name) => audio.playSfx(name),
+});
+
+const statusUI = createStatusUI({
+  onSfx: (name) => audio.playSfx(name),
 });
 
 const tradeUI = createTradeUI({
@@ -356,6 +416,7 @@ const tradeUI = createTradeUI({
     }
     addBehavior('commerce', 12);
     addBehavior('diplomacy', 6);
+    audio.playSfx('trade');
     notifications.push(`BARTER: ${itemName.toUpperCase()}`, 'basic');
   },
 });
@@ -365,6 +426,8 @@ function travelToPlanet(nextIndex) {
   const planet = GALAXY_PLANETS[playerState.biomeIndex];
   const st = playerState.planetStatuses[planet.id] || planet.defaultStatus;
   world.applyPlanet(playerState.biomeIndex, st);
+  audio.setBiome(planet.civilization);
+  audio.playSfx('warp');
   playerState.currentPlanetConquered = st.startsWith('Dikuasai') || st.startsWith('Sekutu');
   resetPlayerPositionAndVelocity();
   snapCameraToPlayer();
@@ -407,6 +470,7 @@ const contextUI = createContextualUI({
     if (canPersuade && world.recruitEnemy(target.enemy)) {
       addBehavior('diplomacy', 10);
       addBehavior('leadership', 8);
+      audio.playSfx('recruit');
       notifications.push(`REKRUT BERHASIL: ${target.name.toUpperCase()}!`, 'basic');
     } else {
       target.enemy.aiTrait = 'aggressive';
@@ -423,6 +487,7 @@ const contextUI = createContextualUI({
     if (canIntimidate && world.recruitEnemy(target.enemy)) {
       addBehavior('notoriety', 10);
       addBehavior('leadership', 8);
+      audio.playSfx('recruit');
       notifications.push(`TUNDUK: ${target.name.toUpperCase()} MASUK SQUAD!`, 'chitin');
     } else {
       target.enemy.aiTrait = 'aggressive';
@@ -592,6 +657,8 @@ function startNewRun(mode) {
   behavior.setVectors({});
 
   world.applyPlanet(0, null);
+  audio.setBiome(GALAXY_PLANETS[0].civilization);
+  audio.playSfx('ui_click');
   for (const slot of Object.keys(player.splicedGenes)) {
     player.applyGeneSplice(slot, null);
   }
@@ -609,6 +676,7 @@ function startNewRun(mode) {
   warpUI.close();
   bestiaryUI.close();
   galaxyUI.close();
+  statusUI.close();
   menuUI.showGameplay();
   updateHud();
   writeSave();
@@ -647,6 +715,8 @@ function continueSavedRun() {
   const startPlanet = GALAXY_PLANETS[playerState.biomeIndex % GALAXY_PLANETS.length];
   const startStatus = playerState.planetStatuses[startPlanet.id] || startPlanet.defaultStatus;
   world.applyPlanet(playerState.biomeIndex, startStatus);
+  audio.setBiome(startPlanet.civilization);
+  audio.playSfx('ui_click');
   const savedSplices = saved.splicedGenes || {};
   for (const slot of Object.keys(player.splicedGenes)) {
     player.applyGeneSplice(slot, savedSplices[slot] || null);
@@ -665,6 +735,7 @@ function continueSavedRun() {
   warpUI.close();
   bestiaryUI.close();
   galaxyUI.close();
+  statusUI.close();
   menuUI.showGameplay();
   updateHud();
 }
@@ -718,6 +789,7 @@ window.addEventListener('keydown', (event) => {
     contextUI.close();
     galaxyUI.close();
     leaderUI.close();
+    statusUI.close();
     evolutionUI.toggle();
     return;
   }
@@ -731,6 +803,7 @@ window.addEventListener('keydown', (event) => {
     contextUI.close();
     galaxyUI.close();
     leaderUI.close();
+    statusUI.close();
     bestiaryUI.toggle();
     return;
   }
@@ -744,7 +817,22 @@ window.addEventListener('keydown', (event) => {
     bestiaryUI.close();
     contextUI.close();
     leaderUI.close();
+    statusUI.close();
     galaxyUI.toggle();
+    return;
+  }
+
+  if ((event.code === 'KeyC' || event.code === 'Tab') && !event.repeat) {
+    event.preventDefault();
+    keys.clear();
+    evolutionUI.close();
+    tradeUI.close();
+    warpUI.close();
+    bestiaryUI.close();
+    contextUI.close();
+    galaxyUI.close();
+    leaderUI.close();
+    statusUI.toggle();
     return;
   }
 
@@ -825,7 +913,8 @@ window.addEventListener('keydown', (event) => {
       bestiaryUI.isOpen() ||
       contextUI.isOpen() ||
       galaxyUI.isOpen() ||
-      leaderUI.isOpen())
+      leaderUI.isOpen() ||
+      statusUI.isOpen())
   ) {
     event.preventDefault();
     evolutionUI.close();
@@ -835,6 +924,7 @@ window.addEventListener('keydown', (event) => {
     contextUI.close();
     galaxyUI.close();
     leaderUI.close();
+    statusUI.close();
     return;
   }
 
@@ -845,7 +935,8 @@ window.addEventListener('keydown', (event) => {
     bestiaryUI.isOpen() ||
     contextUI.isOpen() ||
     galaxyUI.isOpen() ||
-    leaderUI.isOpen()
+    leaderUI.isOpen() ||
+    statusUI.isOpen()
   ) {
     return;
   }
@@ -928,6 +1019,7 @@ function updatePlayer(delta) {
     dashTimer = DASH_DURATION;
     dashCooldownTimer = DASH_COOLDOWN;
     invulnTimer = Math.max(invulnTimer, DASH_DURATION + 0.12);
+    audio.playSfx('dash');
     if (hasInput) {
       dashDir.copy(moveDir);
     } else {
@@ -946,11 +1038,13 @@ function updatePlayer(delta) {
       pounceTimer = 0.28;
       invulnTimer = Math.max(invulnTimer, 0.36);
       pounceDir.copy(hasInput ? moveDir : forward);
+      audio.playSfx('attack');
       notifications.push('POUNCE / BITE!', 'chitin');
     } else if (life.pathKey === 'commander') {
       world.summonBrood(player.group.position, 3, 14);
       addBehavior('leadership', 4);
       updateHud();
+      audio.playSfx('recruit');
       notifications.push('3 BROOD DIPANGGIL!', 'basic');
     } else if (life.pathKey === 'explorer' || life.pathKey === 'outlaw') {
       const beamDamage = 48 + player.stats.attackBonus;
@@ -960,6 +1054,7 @@ function updatePlayer(delta) {
         beamDamage,
         handleCollectDna
       );
+      audio.playSfx('laser');
       notifications.push(
         hits > 0 ? `${life.skillName} (${hits} KENA)!` : `${life.skillName}!`,
         'basic'
@@ -968,12 +1063,14 @@ function updatePlayer(delta) {
       const healAmt = 35;
       playerState.hp = Math.min(playerState.maxHp, playerState.hp + healAmt);
       updateHud();
+      audio.playSfx('dna');
       notifications.push(`BIO-AURA HEAL (+${healAmt} HP)!`, 'basic');
     } else {
       // Wanderer default: Pulse Surge (short lunge + minor plasma wave)
       pounceTimer = 0.22;
       invulnTimer = Math.max(invulnTimer, 0.3);
       pounceDir.copy(hasInput ? moveDir : forward);
+      audio.playSfx('dash');
       notifications.push('PULSE SURGE!', 'basic');
     }
   }
@@ -1017,6 +1114,7 @@ function updatePlayer(delta) {
     verticalVelocity = JUMP_VELOCITY + player.stats.jumpBonus;
     isGrounded = false;
     jumpCooldownTimer = JUMP_COOLDOWN;
+    audio.playSfx('jump');
   }
   jumpQueued = false;
 
@@ -1025,10 +1123,12 @@ function updatePlayer(delta) {
   verticalVelocity -= GRAVITY * planet.gravity * fallFactor * delta;
   player.group.position.y += verticalVelocity * delta;
 
+  const wasGrounded = isGrounded;
   if (player.group.position.y <= groundY) {
     player.group.position.y = groundY;
     verticalVelocity = 0;
     isGrounded = true;
+    if (!wasGrounded) audio.playSfx('land');
   } else {
     isGrounded = false;
   }
@@ -1069,6 +1169,7 @@ function handleCollectDna({ type, amount, heal }) {
     predator: `+${amount} DNA PREDATOR`,
   };
   notifications.push(labelMap[type] || `+${amount} DNA`, type === 'chitin' ? 'chitin' : 'basic');
+  audio.playSfx('dna');
 
   updateHud();
   writeSave();
@@ -1149,6 +1250,7 @@ function handlePlayerHit(damage, pushDir) {
 
   notifications.push(`-${reducedDamage} HP`, 'damage');
   notifications.flashDamage();
+  audio.playSfx('hit');
   updateHud();
 
   if (playerState.hp <= 0) {
@@ -1180,6 +1282,7 @@ function animate() {
 
   if (gamePhase === 'menu') {
     if (radarPanelEl) radarPanelEl.hidden = true;
+    if (skillPanelEl) skillPanelEl.hidden = true;
     // Slowly orbit camera over the live 3D arena
     const orbitAngle = elapsed * 0.14;
     camera.position.set(
@@ -1198,7 +1301,8 @@ function animate() {
     !bestiaryUI.isOpen() &&
     !contextUI.isOpen() &&
     !galaxyUI.isOpen() &&
-    !leaderUI.isOpen()
+    !leaderUI.isOpen() &&
+    !statusUI.isOpen()
   ) {
     // Passive tribute from Dikuasai / Sekutu planets every 12 seconds
     tributeTimer -= delta;
@@ -1249,14 +1353,16 @@ function animate() {
       onPlayerHit: handlePlayerHit,
       onReputationEvent: handleReputationEvent,
       onDiscoverSpecies: handleDiscoverSpecies,
-      onPlayerHitEnemy: isPouncing
-        ? (dmg) => {
-            const heal = Math.max(10, Math.round(dmg * 0.35));
-            playerState.hp = Math.min(playerState.maxHp, playerState.hp + heal);
-            notifications.push(`+${heal} HP LIFESTEAL`, 'basic');
-            updateHud();
-          }
-        : null,
+      onSfx: (name) => audio.playSfx(name),
+      onPlayerHitEnemy: (dmg) => {
+        audio.playSfx('attack');
+        if (isPouncing) {
+          const heal = Math.max(10, Math.round(dmg * 0.35));
+          playerState.hp = Math.min(playerState.maxHp, playerState.hp + heal);
+          notifications.push(`+${heal} HP LIFESTEAL`, 'basic');
+          updateHud();
+        }
+      },
     });
 
     const nearbyLeader = world.getNearbyLeader(player.group.position);
@@ -1297,6 +1403,7 @@ function animate() {
     if (interactPromptEl) interactPromptEl.hidden = true;
     if (warpPromptEl) warpPromptEl.hidden = true;
     if (radarPanelEl) radarPanelEl.hidden = true;
+    if (skillPanelEl && gamePhase !== 'playing') skillPanelEl.hidden = true;
     // Paused (Cocoon, Trade, Warp, Respawn, or Game Over)
     player.update(elapsed, delta, { speedRatio: 0, isGrounded: true, verticalVelocity: 0 });
     updateCamera(delta);
