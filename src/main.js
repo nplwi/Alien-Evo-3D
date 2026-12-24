@@ -986,6 +986,9 @@ function updatePlayer(delta) {
     player.group.position.z = nextZ;
   }
 
+  // Push-out solid collision against rocks, flora, and buildings
+  world.resolveCollision(player.group.position, 0.85);
+
   if (jumpQueued && isGrounded && jumpCooldownTimer <= 0) {
     verticalVelocity = JUMP_VELOCITY + player.stats.jumpBonus;
     isGrounded = false;

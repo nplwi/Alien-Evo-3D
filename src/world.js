@@ -267,6 +267,104 @@ export function createWorld(scene) {
   const terrain = createTerrain(rng);
   scene.add(terrain);
 
+  // Centralized Collider Registry (circle & box/AABB)
+  const worldColliders = [];
+
+  function addCircleCollider(x, z, radius, scope = 'static') {
+    worldColliders.push({ type: 'circle', x, z, radius, scope });
+  }
+
+  function addBoxCollider(x, z, width, depth, scope = 'static') {
+    worldColliders.push({
+      type: 'box',
+      x,
+      z,
+      halfW: width * 0.5,
+      halfD: depth * 0.5,
+      scope,
+    });
+  }
+
+  function clearPlanetColliders() {
+    for (let i = worldColliders.length - 1; i >= 0; i--) {
+      if (worldColliders[i].scope === 'planet') {
+        worldColliders.splice(i, 1);
+      }
+    }
+  }
+
+  function isPositionBlocked(x, z, entityRadius = 1.4) {
+    for (let i = 0; i < worldColliders.length; i++) {
+      const c = worldColliders[i];
+      if (c.type === 'circle') {
+        const minDist = c.radius + entityRadius;
+        const dx = x - c.x;
+        const dz = z - c.z;
+        if (dx * dx + dz * dz < minDist * minDist) return true;
+      } else {
+        if (
+          Math.abs(x - c.x) < c.halfW + entityRadius &&
+          Math.abs(z - c.z) < c.halfD + entityRadius
+        ) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  function resolveCollision(pos, entityRadius = 0.85) {
+    for (let i = 0; i < worldColliders.length; i++) {
+      const c = worldColliders[i];
+      if (c.type === 'circle') {
+        const dx = pos.x - c.x;
+        const dz = pos.z - c.z;
+        const minDist = c.radius + entityRadius;
+        const distSq = dx * dx + dz * dz;
+        if (distSq < minDist * minDist) {
+          if (distSq > 0.00001) {
+            const dist = Math.sqrt(distSq);
+            const push = (minDist - dist) / dist;
+            pos.x += dx * push;
+            pos.z += dz * push;
+          } else {
+            pos.z += minDist;
+          }
+        }
+      } else {
+        const minX = c.x - c.halfW;
+        const maxX = c.x + c.halfW;
+        const minZ = c.z - c.halfD;
+        const maxZ = c.z + c.halfD;
+
+        const closestX = Math.max(minX, Math.min(pos.x, maxX));
+        const closestZ = Math.max(minZ, Math.min(pos.z, maxZ));
+        const dx = pos.x - closestX;
+        const dz = pos.z - closestZ;
+        const distSq = dx * dx + dz * dz;
+
+        if (distSq > 0.00001 && distSq < entityRadius * entityRadius) {
+          const dist = Math.sqrt(distSq);
+          const push = (entityRadius - dist) / dist;
+          pos.x += dx * push;
+          pos.z += dz * push;
+        } else if (distSq <= 0.00001) {
+          // Inside AABB: push out to nearest edge
+          const penLeft = Math.abs(pos.x - minX);
+          const penRight = Math.abs(maxX - pos.x);
+          const penTop = Math.abs(pos.z - minZ);
+          const penBottom = Math.abs(maxZ - pos.z);
+          const minPen = Math.min(penLeft, penRight, penTop, penBottom);
+
+          if (minPen === penLeft) pos.x = minX - entityRadius;
+          else if (minPen === penRight) pos.x = maxX + entityRadius;
+          else if (minPen === penTop) pos.z = minZ - entityRadius;
+          else pos.z = maxZ + entityRadius;
+        }
+      }
+    }
+  }
+
   // Shared materials for low-poly rocks & biopunk flora
   const rockMaterials = [
     new THREE.MeshStandardMaterial({
@@ -315,6 +413,7 @@ export function createWorld(scene) {
     cluster.position.set(x, y - 0.15, z);
     cluster.rotation.y = rng() * Math.PI * 2;
     scene.add(cluster);
+    addCircleCollider(x, z, 1.5, 'static');
   }
 
   for (let i = 0; i < 95; i++) {
@@ -332,6 +431,7 @@ export function createWorld(scene) {
     flora.position.set(x, y - 0.08, z);
     flora.rotation.y = rng() * Math.PI * 2;
     scene.add(flora);
+    addCircleCollider(x, z, 0.75, 'static');
 
     swayProps.push({
       mesh: flora,
@@ -342,10 +442,15 @@ export function createWorld(scene) {
   }
 
   // Ecosystem: 3 DNA sources, 2 Outposts (Merchant & Raider), & Alpha Mini-Boss
-  const ecosystem = createEcosystem(scene, rng);
+  const ecosystem = createEcosystem(scene, rng, {
+    resolveCollision,
+    isPositionBlocked,
+  });
 
   // Warp Gate / Ark Organik at northern edge
   const warpGate = buildWarpGate(scene);
+  addCircleCollider(WARP_GATE_POS.x - 2.8, WARP_GATE_POS.z, 1.1, 'static');
+  addCircleCollider(WARP_GATE_POS.x + 2.8, WARP_GATE_POS.z, 1.1, 'static');
 
   // Dynamic per-planet themed architecture, props, landmarks, & Leader Fortress
   const planetThemeGroup = new THREE.Group();
@@ -361,6 +466,7 @@ export function createWorld(scene) {
 
   function rebuildPlanetArchitecture(planet) {
     clearGroupRecursive(planetThemeGroup);
+    clearPlanetColliders();
     const themeRng = createRng(planet.seed + 777);
     const civ = planet.civilization;
     const pal = planet.palette;
@@ -462,6 +568,9 @@ export function createWorld(scene) {
         ring.position.y = 28;
         lm.add(ring);
       }
+      if (civ === 'cyber') addBoxCollider(x, z, 5.4, 5.4, 'planet');
+      else if (civ === 'raider') addBoxCollider(x, z, 4.0, 8.6, 'planet');
+      else addCircleCollider(x, z, 3.8, 'planet');
       planetThemeGroup.add(lm);
     }
 
@@ -488,6 +597,7 @@ export function createWorld(scene) {
             slab.scale.set(1.3, 0.5, 1.1);
             prop.add(slab);
           }
+          addCircleCollider(px, pz, 3.6, 'planet');
         } else if (roll < 0.7) {
           // Ancient Giant Ribcage Skeleton
           for (let r = 0; r < 3; r++) {
@@ -496,6 +606,7 @@ export function createWorld(scene) {
             rib.castShadow = true;
             prop.add(rib);
           }
+          addCircleCollider(px, pz, 2.2, 'planet');
         } else {
           // Giant Spore Mushroom / Natural Crystal Cluster
           const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.65, 3.6, 6), stoneMat);
@@ -504,6 +615,7 @@ export function createWorld(scene) {
           const cap = new THREE.Mesh(new THREE.ConeGeometry(2.2, 1.6, 7), glowMat);
           cap.position.y = 4.0;
           prop.add(cap);
+          addCircleCollider(px, pz, 1.1, 'planet');
         }
       } else if (civ === 'tribal') {
         const roll = themeRng();
@@ -516,18 +628,21 @@ export function createWorld(scene) {
           const fire = new THREE.Mesh(new THREE.OctahedronGeometry(0.4, 0), glowMat);
           fire.position.set(2.5, 0.45, 0);
           prop.add(fire);
+          addCircleCollider(px, pz, 2.2, 'planet');
         } else if (roll < 0.75) {
           // Bone/Wood Totem & Thorn Fence
           const totem = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.45, 4.0, 5), boneMat);
           totem.position.y = 2.0;
           totem.castShadow = true;
           prop.add(totem);
+          addCircleCollider(px, pz, 0.8, 'planet');
         } else {
           // Primitive Watchtower
           const base = new THREE.Mesh(new THREE.CylinderGeometry(0.8, 1.2, 5.0, 5), stoneMat);
           base.position.y = 2.5;
           base.castShadow = true;
           prop.add(base);
+          addCircleCollider(px, pz, 1.4, 'planet');
         }
       } else if (civ === 'raider') {
         const roll = themeRng();
@@ -538,6 +653,7 @@ export function createWorld(scene) {
           hull.rotation.set(0.18, 0, 0.28);
           hull.castShadow = true;
           prop.add(hull);
+          addBoxCollider(px, pz, 4.2, 4.2, 'planet');
         } else if (roll < 0.7) {
           // Spiked Iron Barricade
           for (let s = -1; s <= 1; s++) {
@@ -547,6 +663,7 @@ export function createWorld(scene) {
             spike.castShadow = true;
             prop.add(spike);
           }
+          addBoxCollider(px, pz, 3.0, 1.5, 'planet');
         } else {
           // Fire Beacon Tower
           const tower = new THREE.Mesh(new THREE.BoxGeometry(1.6, 4.8, 1.6), rustMat);
@@ -556,6 +673,7 @@ export function createWorld(scene) {
           const flame = new THREE.Mesh(new THREE.ConeGeometry(0.6, 1.2, 5), glowMat);
           flame.position.y = 5.2;
           prop.add(flame);
+          addBoxCollider(px, pz, 1.8, 1.8, 'planet');
         }
       } else {
         // Cyber
@@ -571,6 +689,7 @@ export function createWorld(scene) {
           const strip = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.08, 5.5), glowMat);
           strip.position.set(0, 0.05, 3.8);
           prop.add(strip);
+          addCircleCollider(px, pz, 2.3, 'planet');
         } else if (roll < 0.7) {
           // Geometric Tower & Satellite Dish
           const bldg = new THREE.Mesh(new THREE.BoxGeometry(2.4, 6.2, 2.4), metalMat);
@@ -581,6 +700,7 @@ export function createWorld(scene) {
           dish.position.set(0, 6.6, 0);
           dish.rotation.x = 0.6;
           prop.add(dish);
+          addBoxCollider(px, pz, 2.6, 2.6, 'planet');
         } else {
           // Energy Gate + Hovering Patrol Drone Prop
           const drone = new THREE.Mesh(new THREE.OctahedronGeometry(0.55, 0), glowMat);
@@ -622,17 +742,20 @@ export function createWorld(scene) {
         crystal.position.set(px, 2.5, pz);
         crystal.castShadow = true;
         fortress.add(crystal);
+        addCircleCollider(LEADER_SANCTUM_POS.x + px, LEADER_SANCTUM_POS.z + pz, 1.0, 'planet');
       } else if (civ === 'tribal') {
         const totem = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.6, 4.8, 6), boneMat);
         totem.position.set(px, 2.4, pz);
         totem.castShadow = true;
         fortress.add(totem);
+        addCircleCollider(LEADER_SANCTUM_POS.x + px, LEADER_SANCTUM_POS.z + pz, 0.75, 'planet');
       } else if (civ === 'raider') {
         const wall = new THREE.Mesh(new THREE.BoxGeometry(2.6, 4.2, 1.0), rustMat);
         wall.position.set(px, 2.1, pz);
         wall.rotation.y = -a + Math.PI / 2;
         wall.castShadow = true;
         fortress.add(wall);
+        addBoxCollider(LEADER_SANCTUM_POS.x + px, LEADER_SANCTUM_POS.z + pz, 2.2, 2.2, 'planet');
       } else {
         const pylon = new THREE.Mesh(new THREE.BoxGeometry(1.1, 6.2, 1.1), metalMat);
         pylon.position.set(px, 3.1, pz);
@@ -641,6 +764,7 @@ export function createWorld(scene) {
         const cap = new THREE.Mesh(new THREE.OctahedronGeometry(0.5, 0), glowMat);
         cap.position.set(px, 6.6, pz);
         fortress.add(cap);
+        addBoxCollider(LEADER_SANCTUM_POS.x + px, LEADER_SANCTUM_POS.z + pz, 1.3, 1.3, 'planet');
       }
     }
     planetThemeGroup.add(fortress);
@@ -715,6 +839,7 @@ export function createWorld(scene) {
     recruitEnemy: ecosystem.recruitEnemy,
     getSquadStats: ecosystem.getSquadStats,
     getRadarTargets: ecosystem.getRadarTargets,
+    resolveCollision,
     isNearWarpGate(pos) {
       if (!pos) return false;
       return Math.hypot(pos.x - WARP_GATE_POS.x, pos.z - WARP_GATE_POS.z) < 7.5;
@@ -980,7 +1105,7 @@ function createPredatorMesh() {
  * @param {THREE.Scene} scene
  * @param {() => number} rng
  */
-function createEcosystem(scene, rng) {
+function createEcosystem(scene, rng, { resolveCollision, isPositionBlocked }) {
   const spores = [];
   for (let i = 0; i < 12; i++) {
     const mesh = createSporeMesh();
@@ -1093,6 +1218,7 @@ function createEcosystem(scene, rng) {
       dome.castShadow = true;
       dome.receiveShadow = true;
       camp.add(dome);
+      addCircleCollider(cx + d.x, cz + d.z, 1.9 * d.s, 'static');
     }
 
     // Crystal trade totem & warm lantern
@@ -1100,6 +1226,7 @@ function createEcosystem(scene, rng) {
     totem.position.set(0, 1.6, 0.4);
     totem.castShadow = true;
     camp.add(totem);
+    addCircleCollider(cx, cz + 0.4, 0.9, 'static');
 
     const lantern = new THREE.Mesh(new THREE.OctahedronGeometry(0.5, 0), lanternMat);
     lantern.position.set(0, 3.6, 0.4);
@@ -1150,6 +1277,7 @@ function createEcosystem(scene, rng) {
     tower.position.set(2.8, 2.5, -2.5);
     tower.castShadow = true;
     camp.add(tower);
+    addCircleCollider(cx + 2.8, cz - 2.5, 1.4, 'static');
 
     const flag = new THREE.Mesh(new THREE.ConeGeometry(0.55, 1.4, 4), bannerMat);
     flag.position.set(2.8, 5.5, -2.5);
@@ -1208,6 +1336,7 @@ function createEcosystem(scene, rng) {
     spire.position.y = 3.6;
     spire.castShadow = true;
     outpost.add(spire);
+    addCircleCollider(ox, oz, 1.6, 'static');
 
     const beacon = new THREE.Mesh(new THREE.OctahedronGeometry(0.85, 0), coreMat);
     beacon.position.y = 8.2;
@@ -1477,17 +1606,20 @@ function createEcosystem(scene, rng) {
   function pickProceduralSpawnNear(centerPos) {
     const cx = centerPos ? centerPos.x : 0;
     const cz = centerPos ? centerPos.z : 0;
-    const angle = rng() * Math.PI * 2;
-    const dist = 24 + rng() * 34;
-    let x = cx + Math.cos(angle) * dist;
-    let z = cz + Math.sin(angle) * dist;
-    const r = Math.hypot(x, z);
-    if (r > ARENA_SPAWN_RADIUS + 4) {
-      const s = (ARENA_SPAWN_RADIUS + 4) / r;
-      x *= s;
-      z *= s;
+    for (let attempt = 0; attempt < 10; attempt++) {
+      const angle = rng() * Math.PI * 2;
+      const dist = 24 + rng() * 34;
+      let x = cx + Math.cos(angle) * dist;
+      let z = cz + Math.sin(angle) * dist;
+      const r = Math.hypot(x, z);
+      if (r > ARENA_SPAWN_RADIUS + 4) {
+        const s = (ARENA_SPAWN_RADIUS + 4) / r;
+        x *= s;
+        z *= s;
+      }
+      if (!isPositionBlocked(x, z, 1.8)) return { x, z };
     }
-    return { x, z };
+    return { x: cx + 22, z: cz + 22 };
   }
 
   function pickSpeciesForZone(x, z) {
@@ -2157,6 +2289,7 @@ function createEcosystem(scene, rng) {
           }
         }
 
+        resolveCollision(apos, 0.75);
         apos.y =
           getTerrainHeight(apos.x, apos.z) +
           Math.abs(Math.sin(elapsed * 7 + ally.phase)) * 0.08;
@@ -2394,6 +2527,8 @@ function createEcosystem(scene, rng) {
           pos.x *= clampScale;
           pos.z *= clampScale;
         }
+
+        resolveCollision(pos, enemy.hitRadius ? enemy.hitRadius * 0.6 : 0.85);
 
         pos.y =
           getTerrainHeight(pos.x, pos.z) +
