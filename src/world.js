@@ -46,6 +46,13 @@ const RAIDER_CAMP_POS = new THREE.Vector3(145, 0, 80);
 const WARP_GATE_POS = new THREE.Vector3(0, 0, -185);
 const LEADER_SANCTUM_POS = new THREE.Vector3(0, 0, 175);
 const CYBER_OUTPOST_POS = new THREE.Vector3(-90, 0, 130);
+const TRIBAL_VILLAGES = [
+  { x: -105, z: -75 },
+  { x: 110, z: -65 },
+  { x: -85, z: 105 },
+];
+const RAIDER_CITY_CENTER = { x: 105, z: 70 };
+const CYBER_CITY_CENTER = { x: -100, z: 85 };
 
 /**
  * Deterministic seeded PRNG (Mulberry32) for reproducible world generation.
@@ -462,12 +469,14 @@ export function createWorld(scene) {
   const planetThemeGroup = new THREE.Group();
   scene.add(planetThemeGroup);
   const hoverPatrolProps = [];
+  const movingVehicles = [];
 
   function clearGroupRecursive(grp) {
     while (grp.children.length > 0) {
       grp.remove(grp.children[0]);
     }
     hoverPatrolProps.length = 0;
+    movingVehicles.length = 0;
   }
 
   function rebuildPlanetArchitecture(planet) {
@@ -580,22 +589,101 @@ export function createWorld(scene) {
       planetThemeGroup.add(lm);
     }
 
-    // 2. Scatter 42 themed civilization/biome props across the map
-    for (let i = 0; i < 42; i++) {
-      const a = themeRng() * Math.PI * 2;
-      const d = 38 + themeRng() * 175;
-      const px = Math.cos(a) * d;
-      const pz = Math.sin(a) * d;
+    // Helper to place a race-adapted building/hut & register its collider
+    function placeRaceStructure(raceId, px, pz, rotY = 0) {
       const py = getTerrainHeight(px, pz);
+      const b = new THREE.Group();
+      b.position.set(px, py, pz);
+      b.rotation.y = rotY;
 
-      const prop = new THREE.Group();
-      prop.position.set(px, py, pz);
-      prop.rotation.y = themeRng() * Math.PI * 2;
+      if (raceId === 'elf') {
+        for (const sx of [-1.2, 1.2]) {
+          for (const sz of [-1.2, 1.2]) {
+            const stilt = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.24, 2.2, 5), stoneMat);
+            stilt.position.set(sx, 1.1, sz);
+            b.add(stilt);
+          }
+        }
+        const cabin = new THREE.Mesh(new THREE.CylinderGeometry(2.1, 2.4, 2.0, 7), accentMat);
+        cabin.position.y = 3.1;
+        cabin.castShadow = true;
+        b.add(cabin);
+        const roof = new THREE.Mesh(new THREE.ConeGeometry(2.8, 2.4, 7), glowMat);
+        roof.position.y = 5.2;
+        b.add(roof);
+        addCircleCollider(px, pz, 2.4, 'planet');
+      } else if (raceId === 'orc') {
+        const tent = new THREE.Mesh(new THREE.ConeGeometry(2.6, 3.2, 6), rustMat);
+        tent.position.y = 1.6;
+        tent.castShadow = true;
+        b.add(tent);
+        addCircleCollider(px, pz, 2.6, 'planet');
+      } else if (raceId === 'dwarf') {
+        const house = new THREE.Mesh(new THREE.BoxGeometry(3.8, 3.2, 3.8), stoneMat);
+        house.position.y = 1.6;
+        house.castShadow = true;
+        b.add(house);
+        const trim = new THREE.Mesh(new THREE.BoxGeometry(4.1, 0.5, 4.1), metalMat);
+        trim.position.y = 3.35;
+        b.add(trim);
+        addBoxCollider(px, pz, 4.0, 4.0, 'planet');
+      } else if (raceId === 'vampir') {
+        const base = new THREE.Mesh(new THREE.BoxGeometry(2.6, 5.2, 2.6), rustMat);
+        base.position.y = 2.6;
+        base.castShadow = true;
+        b.add(base);
+        const spire = new THREE.Mesh(new THREE.ConeGeometry(1.9, 4.2, 4), stoneMat);
+        spire.position.y = 7.2;
+        spire.rotation.y = Math.PI / 4;
+        b.add(spire);
+        addBoxCollider(px, pz, 2.8, 2.8, 'planet');
+      } else {
+        const hut = new THREE.Mesh(new THREE.ConeGeometry(2.5, 3.0, 6), accentMat);
+        hut.position.y = 1.5;
+        hut.castShadow = true;
+        b.add(hut);
+        const rib = new THREE.Mesh(new THREE.TorusGeometry(1.9, 0.16, 4, 7, Math.PI), boneMat);
+        rib.position.y = 0.3;
+        b.add(rib);
+        addCircleCollider(px, pz, 2.5, 'planet');
+      }
 
-      if (civ === 'wild') {
+      planetThemeGroup.add(b);
+    }
+
+    function createHovercraftMesh() {
+      const craft = new THREE.Group();
+      const hull = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.9, 4.6), metalMat);
+      hull.castShadow = true;
+      craft.add(hull);
+      const canopy = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.65, 2.2), glowMat);
+      canopy.position.set(0, 0.65, 0.2);
+      craft.add(canopy);
+      for (const side of [-1, 1]) {
+        const pod = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.45, 2.8, 6), metalMat);
+        pod.rotation.x = Math.PI / 2;
+        pod.position.set(side * 1.45, -0.1, -0.3);
+        craft.add(pod);
+      }
+      return craft;
+    }
+
+    // 2. Civilization-Specific Map Layout
+    if (civ === 'wild') {
+      // Wild planets keep natural craters, giant skeletons, mushrooms & crystals
+      for (let i = 0; i < 42; i++) {
+        const a = themeRng() * Math.PI * 2;
+        const d = 38 + themeRng() * 175;
+        const px = Math.cos(a) * d;
+        const pz = Math.sin(a) * d;
+        const py = getTerrainHeight(px, pz);
+
+        const prop = new THREE.Group();
+        prop.position.set(px, py, pz);
+        prop.rotation.y = themeRng() * Math.PI * 2;
+
         const roll = themeRng();
         if (roll < 0.35) {
-          // Meteor Crater ring
           for (let s = 0; s < 6; s++) {
             const sa = (s / 6) * Math.PI * 2;
             const slab = new THREE.Mesh(new THREE.DodecahedronGeometry(1.1, 0), stoneMat);
@@ -605,7 +693,6 @@ export function createWorld(scene) {
           }
           addCircleCollider(px, pz, 3.6, 'planet');
         } else if (roll < 0.7) {
-          // Ancient Giant Ribcage Skeleton
           for (let r = 0; r < 3; r++) {
             const rib = new THREE.Mesh(new THREE.TorusGeometry(2.1, 0.22, 5, 8, Math.PI), boneMat);
             rib.position.set(0, 0.2, -1.6 + r * 1.6);
@@ -614,7 +701,6 @@ export function createWorld(scene) {
           }
           addCircleCollider(px, pz, 2.2, 'planet');
         } else {
-          // Giant Spore Mushroom / Natural Crystal Cluster
           const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.65, 3.6, 6), stoneMat);
           stem.position.y = 1.8;
           prop.add(stem);
@@ -623,225 +709,164 @@ export function createWorld(scene) {
           prop.add(cap);
           addCircleCollider(px, pz, 1.1, 'planet');
         }
-      } else if (planet.dominantRace === 'elf') {
-        // Elf: Curved wooden houses on elevated stilts + soft glowing spore/gold lanterns
-        const roll = themeRng();
-        if (roll < 0.5) {
-          for (const sx of [-1.2, 1.2]) {
-            for (const sz of [-1.2, 1.2]) {
-              const stilt = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.24, 2.2, 5), stoneMat);
-              stilt.position.set(sx, 1.1, sz);
-              prop.add(stilt);
-            }
-          }
-          const cabin = new THREE.Mesh(new THREE.CylinderGeometry(2.1, 2.4, 2.0, 7), accentMat);
-          cabin.position.y = 3.1;
-          cabin.castShadow = true;
-          prop.add(cabin);
-          const roof = new THREE.Mesh(new THREE.ConeGeometry(2.8, 2.4, 7), glowMat);
-          roof.position.y = 5.2;
-          prop.add(roof);
-          addCircleCollider(px, pz, 2.4, 'planet');
-        } else {
-          const post = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.22, 3.6, 5), stoneMat);
-          post.position.y = 1.8;
-          prop.add(post);
-          const lantern = new THREE.Mesh(new THREE.OctahedronGeometry(0.55, 0), glowMat);
-          lantern.position.y = 3.9;
-          prop.add(lantern);
-          addCircleCollider(px, pz, 0.85, 'planet');
-        }
-      } else if (planet.dominantRace === 'orc') {
-        // Orc: Thick leather tents, skull totems, & large bonfires
-        const roll = themeRng();
-        if (roll < 0.45) {
-          const tent = new THREE.Mesh(new THREE.ConeGeometry(2.6, 3.2, 6), rustMat);
-          tent.position.y = 1.6;
-          tent.castShadow = true;
-          prop.add(tent);
-          addCircleCollider(px, pz, 2.6, 'planet');
-        } else if (roll < 0.75) {
-          const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.42, 3.8, 5), stoneMat);
-          pole.position.y = 1.9;
-          prop.add(pole);
-          const skull = new THREE.Mesh(new THREE.DodecahedronGeometry(0.65, 0), boneMat);
-          skull.position.y = 4.0;
-          prop.add(skull);
-          addCircleCollider(px, pz, 0.9, 'planet');
-        } else {
-          const pit = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.8, 0.5, 7), stoneMat);
-          pit.position.y = 0.25;
-          prop.add(pit);
-          const blaze = new THREE.Mesh(new THREE.ConeGeometry(0.95, 1.8, 5), glowMat);
-          blaze.position.y = 1.2;
-          prop.add(blaze);
-          addCircleCollider(px, pz, 1.8, 'planet');
-        }
-      } else if (planet.dominantRace === 'dwarf') {
-        // Dwarf: Sturdy square stone houses, glowing forge furnaces, & geometric bronze ornaments
-        const roll = themeRng();
-        if (roll < 0.55) {
-          const house = new THREE.Mesh(new THREE.BoxGeometry(3.8, 3.2, 3.8), stoneMat);
-          house.position.y = 1.6;
-          house.castShadow = true;
-          prop.add(house);
-          const trim = new THREE.Mesh(new THREE.BoxGeometry(4.1, 0.5, 4.1), metalMat);
-          trim.position.y = 3.35;
-          prop.add(trim);
-          addBoxCollider(px, pz, 4.0, 4.0, 'planet');
-        } else {
-          const furnace = new THREE.Mesh(new THREE.BoxGeometry(2.4, 2.8, 2.4), metalMat);
-          furnace.position.y = 1.4;
-          furnace.castShadow = true;
-          prop.add(furnace);
-          const hearth = new THREE.Mesh(new THREE.OctahedronGeometry(0.65, 0), glowMat);
-          hearth.position.set(0, 1.2, 1.25);
-          prop.add(hearth);
-          addBoxCollider(px, pz, 2.6, 2.6, 'planet');
-        }
-      } else if (planet.dominantRace === 'vampir') {
-        // Vampir: Dark gothic pointed towers, stone pillars, & red torches
-        const roll = themeRng();
-        if (roll < 0.5) {
-          const base = new THREE.Mesh(new THREE.BoxGeometry(2.6, 5.2, 2.6), rustMat);
-          base.position.y = 2.6;
-          base.castShadow = true;
-          prop.add(base);
-          const spire = new THREE.Mesh(new THREE.ConeGeometry(1.9, 4.2, 4), stoneMat);
-          spire.position.y = 7.2;
-          spire.rotation.y = Math.PI / 4;
-          prop.add(spire);
-          addBoxCollider(px, pz, 2.8, 2.8, 'planet');
-        } else {
-          const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.75, 4.5, 6), stoneMat);
-          pillar.position.y = 2.25;
-          pillar.castShadow = true;
-          prop.add(pillar);
-          const redFlame = new THREE.Mesh(new THREE.OctahedronGeometry(0.45, 0), glowMat);
-          redFlame.position.y = 4.9;
-          prop.add(redFlame);
-          addCircleCollider(px, pz, 1.0, 'planet');
-        }
-      } else if (planet.dominantRace === 'beastkin' || planet.dominantRace === 'reptilian') {
-        // Beastkin / Reptilian: Leaf/bone/stone layered huts & guardian statues
-        const roll = themeRng();
-        if (roll < 0.55) {
-          const hut = new THREE.Mesh(new THREE.ConeGeometry(2.5, 3.0, 6), accentMat);
-          hut.position.y = 1.5;
-          hut.castShadow = true;
-          prop.add(hut);
-          const rib = new THREE.Mesh(new THREE.TorusGeometry(1.9, 0.16, 4, 7, Math.PI), boneMat);
-          rib.position.y = 0.3;
-          prop.add(rib);
-          addCircleCollider(px, pz, 2.5, 'planet');
-        } else {
-          const plinth = new THREE.Mesh(new THREE.BoxGeometry(1.8, 1.2, 1.8), stoneMat);
-          plinth.position.y = 0.6;
-          prop.add(plinth);
-          const statue = new THREE.Mesh(new THREE.ConeGeometry(0.75, 3.2, 5), boneMat);
-          statue.position.y = 2.8;
-          statue.castShadow = true;
-          prop.add(statue);
-          addBoxCollider(px, pz, 2.0, 2.0, 'planet');
-        }
-      } else if (civ === 'tribal') {
-        const roll = themeRng();
-        if (roll < 0.4) {
-          // Organic Tent & Campfire
-          const tent = new THREE.Mesh(new THREE.ConeGeometry(2.2, 2.8, 6), accentMat);
-          tent.position.y = 1.4;
-          tent.castShadow = true;
-          prop.add(tent);
-          const fire = new THREE.Mesh(new THREE.OctahedronGeometry(0.4, 0), glowMat);
-          fire.position.set(2.5, 0.45, 0);
-          prop.add(fire);
-          addCircleCollider(px, pz, 2.2, 'planet');
-        } else if (roll < 0.75) {
-          // Bone/Wood Totem & Thorn Fence
-          const totem = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.45, 4.0, 5), boneMat);
-          totem.position.y = 2.0;
-          totem.castShadow = true;
-          prop.add(totem);
-          addCircleCollider(px, pz, 0.8, 'planet');
-        } else {
-          // Primitive Watchtower
-          const base = new THREE.Mesh(new THREE.CylinderGeometry(0.8, 1.2, 5.0, 5), stoneMat);
-          base.position.y = 2.5;
-          base.castShadow = true;
-          prop.add(base);
-          addCircleCollider(px, pz, 1.4, 'planet');
-        }
-      } else if (civ === 'raider') {
-        const roll = themeRng();
-        if (roll < 0.35) {
-          // Crashed Ship Hull Wreckage
-          const hull = new THREE.Mesh(new THREE.BoxGeometry(2.8, 1.8, 5.5), rustMat);
-          hull.position.y = 0.8;
-          hull.rotation.set(0.18, 0, 0.28);
-          hull.castShadow = true;
-          prop.add(hull);
-          addBoxCollider(px, pz, 4.2, 4.2, 'planet');
-        } else if (roll < 0.7) {
-          // Spiked Iron Barricade
-          for (let s = -1; s <= 1; s++) {
-            const spike = new THREE.Mesh(new THREE.ConeGeometry(0.35, 2.6, 4), rustMat);
-            spike.position.set(s * 1.1, 1.1, 0);
-            spike.rotation.x = 0.35;
-            spike.castShadow = true;
-            prop.add(spike);
-          }
-          addBoxCollider(px, pz, 3.0, 1.5, 'planet');
-        } else {
-          // Fire Beacon Tower
-          const tower = new THREE.Mesh(new THREE.BoxGeometry(1.6, 4.8, 1.6), rustMat);
-          tower.position.y = 2.4;
-          tower.castShadow = true;
-          prop.add(tower);
-          const flame = new THREE.Mesh(new THREE.ConeGeometry(0.6, 1.2, 5), glowMat);
-          flame.position.y = 5.2;
-          prop.add(flame);
-          addBoxCollider(px, pz, 1.8, 1.8, 'planet');
-        }
-      } else {
-        // Cyber
-        const roll = themeRng();
-        if (roll < 0.35) {
-          // Lab Dome & Illuminated Walkway
-          const dome = new THREE.Mesh(
-            new THREE.SphereGeometry(2.2, 8, 6, 0, Math.PI * 2, 0, Math.PI / 2),
-            metalMat
-          );
-          dome.castShadow = true;
-          prop.add(dome);
-          const strip = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.08, 5.5), glowMat);
-          strip.position.set(0, 0.05, 3.8);
-          prop.add(strip);
-          addCircleCollider(px, pz, 2.3, 'planet');
-        } else if (roll < 0.7) {
-          // Geometric Tower & Satellite Dish
-          const bldg = new THREE.Mesh(new THREE.BoxGeometry(2.4, 6.2, 2.4), metalMat);
-          bldg.position.y = 3.1;
-          bldg.castShadow = true;
-          prop.add(bldg);
-          const dish = new THREE.Mesh(new THREE.ConeGeometry(1.1, 0.8, 6), glowMat);
-          dish.position.set(0, 6.6, 0);
-          dish.rotation.x = 0.6;
-          prop.add(dish);
-          addBoxCollider(px, pz, 2.6, 2.6, 'planet');
-        } else {
-          // Energy Gate + Hovering Patrol Drone Prop
-          const drone = new THREE.Mesh(new THREE.OctahedronGeometry(0.55, 0), glowMat);
-          drone.position.y = 3.4;
-          prop.add(drone);
-          hoverPatrolProps.push({
-            mesh: drone,
-            baseY: 3.4,
-            phase: themeRng() * Math.PI * 2,
-          });
+        planetThemeGroup.add(prop);
+      }
+    } else if (civ === 'tribal') {
+      // 3 Small Tribal Villages with central lit bonfire & 5 surrounding race-adapted huts
+      for (const village of TRIBAL_VILLAGES) {
+        const vy = getTerrainHeight(village.x, village.z);
+        const fireGroup = new THREE.Group();
+        fireGroup.position.set(village.x, vy, village.z);
+        const pit = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 2.0, 0.45, 7), stoneMat);
+        pit.position.y = 0.22;
+        fireGroup.add(pit);
+        const flame = new THREE.Mesh(new THREE.ConeGeometry(0.95, 2.1, 5), glowMat);
+        flame.position.y = 1.3;
+        fireGroup.add(flame);
+        const fireLight = new THREE.PointLight(pal.capGlow, 2.4, 24, 1.5);
+        fireLight.position.y = 2.4;
+        fireGroup.add(fireLight);
+        planetThemeGroup.add(fireGroup);
+        addCircleCollider(village.x, village.z, 2.0, 'planet');
+
+        const hutCount = 5;
+        for (let h = 0; h < hutCount; h++) {
+          const a = (h / hutCount) * Math.PI * 2 + 0.3;
+          const hx = village.x + Math.cos(a) * 12.5;
+          const hz = village.z + Math.sin(a) * 12.5;
+          placeRaceStructure(planet.dominantRace, hx, hz, -a + Math.PI / 2);
         }
       }
+    } else if (civ === 'raider') {
+      // 1 Dense Walled Raider City with alleys, buildings & 4 perimeter gates
+      const cx = RAIDER_CITY_CENTER.x;
+      const cz = RAIDER_CITY_CENTER.z;
+      const half = 30;
+      const wallMat = planet.dominantRace === 'vampir' ? stoneMat : rustMat;
 
-      planetThemeGroup.add(prop);
+      // Perimeter wall segments leaving 10-unit wide gates on N/S/E/W
+      const wallSegments = [
+        { x: cx - 18, z: cz - half, w: 24, d: 2.2 },
+        { x: cx + 18, z: cz - half, w: 24, d: 2.2 },
+        { x: cx - 18, z: cz + half, w: 24, d: 2.2 },
+        { x: cx + 18, z: cz + half, w: 24, d: 2.2 },
+        { x: cx - half, z: cz - 18, w: 2.2, d: 24 },
+        { x: cx - half, z: cz + 18, w: 2.2, d: 24 },
+        { x: cx + half, z: cz - 18, w: 2.2, d: 24 },
+        { x: cx + half, z: cz + 18, w: 2.2, d: 24 },
+      ];
+      for (const seg of wallSegments) {
+        const wy = getTerrainHeight(seg.x, seg.z);
+        const wall = new THREE.Mesh(new THREE.BoxGeometry(seg.w, 4.6, seg.d), wallMat);
+        wall.position.set(seg.x, wy + 2.2, seg.z);
+        wall.castShadow = true;
+        wall.receiveShadow = true;
+        planetThemeGroup.add(wall);
+        addBoxCollider(seg.x, seg.z, seg.w, seg.d, 'planet');
+      }
+
+      // Dense inner city blocks forming alleys
+      const blockOffsets = [
+        [-16, -16], [16, -16],
+        [-16, 16], [16, 16],
+        [-16, 0], [16, 0],
+        [0, -16], [0, 16],
+      ];
+      for (const [ox, oz] of blockOffsets) {
+        placeRaceStructure(planet.dominantRace, cx + ox, cz + oz, 0);
+      }
+
+      // Central Raider plaza beacon
+      const py = getTerrainHeight(cx, cz);
+      const plazaFire = new THREE.Mesh(new THREE.ConeGeometry(1.4, 3.0, 5), glowMat);
+      plazaFire.position.set(cx, py + 1.5, cz);
+      planetThemeGroup.add(plazaFire);
+      addCircleCollider(cx, cz, 1.8, 'planet');
+    } else {
+      // Cyber: Futuristic City Complex with skyscrapers, light avenues, domes & hovercrafts
+      const cx = CYBER_CITY_CENTER.x;
+      const cz = CYBER_CITY_CENTER.z;
+      const cy = getTerrainHeight(cx, cz);
+
+      // Cross illuminated avenues
+      for (const isX of [true, false]) {
+        const road = new THREE.Mesh(
+          new THREE.BoxGeometry(isX ? 74 : 4.5, 0.12, isX ? 4.5 : 74),
+          glowMat
+        );
+        road.position.set(cx, cy + 0.08, cz);
+        planetThemeGroup.add(road);
+      }
+
+      // Tall geometric skyscrapers in 4 quadrants
+      const towerSpots = [
+        [-16, -16, 14], [16, -16, 18],
+        [-16, 16, 16], [16, 16, 12],
+        [-28, -14, 10], [28, 14, 11],
+      ];
+      for (const [ox, oz, h] of towerSpots) {
+        const tx = cx + ox;
+        const tz = cz + oz;
+        const ty = getTerrainHeight(tx, tz);
+        const bldg = new THREE.Mesh(new THREE.BoxGeometry(5.6, h, 5.6), metalMat);
+        bldg.position.set(tx, ty + h * 0.5, tz);
+        bldg.castShadow = true;
+        planetThemeGroup.add(bldg);
+        const trim = new THREE.Mesh(new THREE.BoxGeometry(5.9, 0.45, 5.9), glowMat);
+        trim.position.set(tx, ty + h - 0.8, tz);
+        planetThemeGroup.add(trim);
+        addBoxCollider(tx, tz, 5.8, 5.8, 'planet');
+      }
+
+      // 2 Energy Domes
+      for (const [ox, oz] of [[-26, 22], [26, -22]]) {
+        const dx = cx + ox;
+        const dz = cz + oz;
+        const dy = getTerrainHeight(dx, dz);
+        const dome = new THREE.Mesh(
+          new THREE.SphereGeometry(3.4, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2),
+          metalMat
+        );
+        dome.position.set(dx, dy, dz);
+        dome.castShadow = true;
+        planetThemeGroup.add(dome);
+        addCircleCollider(dx, dz, 3.5, 'planet');
+      }
+
+      // 4 Parked Futuristic Hovercrafts (with colliders)
+      const parkedSpots = [
+        [cx - 8, cz - 5.5, Math.PI / 2],
+        [cx + 8, cz + 5.5, -Math.PI / 2],
+        [cx - 5.5, cz + 12, 0],
+        [cx + 5.5, cz - 12, Math.PI],
+      ];
+      for (const [hx, hz, ry] of parkedSpots) {
+        const hy = getTerrainHeight(hx, hz);
+        const craft = createHovercraftMesh();
+        craft.position.set(hx, hy + 0.7, hz);
+        craft.rotation.y = ry;
+        planetThemeGroup.add(craft);
+        addBoxCollider(hx, hz, 3.6, 4.8, 'planet');
+      }
+
+      // 3 Moving Futuristic Hovercrafts gliding along avenues
+      for (let m = 0; m < 3; m++) {
+        const craft = createHovercraftMesh();
+        const axis = m % 2 === 0 ? 'x' : 'z';
+        const baseY = cy + 4.8 + m * 2.2;
+        craft.position.set(cx, baseY, cz + (m - 1) * 5);
+        planetThemeGroup.add(craft);
+        movingVehicles.push({
+          mesh: craft,
+          axis,
+          cx,
+          cz: cz + (m - 1) * 5,
+          baseY,
+          span: 32,
+          speed: 0.45 + m * 0.12,
+          t: m * 1.8,
+        });
+      }
     }
 
     // 3. Leader Sanctum / Fortress Architecture at LEADER_SANCTUM_POS
@@ -946,6 +971,19 @@ export function createWorld(scene) {
         const h = hoverPatrolProps[i];
         h.mesh.position.y = h.baseY + Math.sin(elapsed * 2.5 + h.phase) * 0.45;
         h.mesh.rotation.y += delta * 1.4;
+      }
+      for (let i = 0; i < movingVehicles.length; i++) {
+        const v = movingVehicles[i];
+        v.t += delta * v.speed;
+        const offset = Math.sin(v.t) * v.span;
+        if (v.axis === 'x') {
+          v.mesh.position.x = v.cx + offset;
+          v.mesh.rotation.y = Math.cos(v.t) >= 0 ? Math.PI / 2 : -Math.PI / 2;
+        } else {
+          v.mesh.position.z = v.cz + offset;
+          v.mesh.rotation.y = Math.cos(v.t) >= 0 ? 0 : Math.PI;
+        }
+        v.mesh.position.y = v.baseY + Math.sin(elapsed * 3.5 + i) * 0.25;
       }
       if (playerContext && playerContext.position) {
         const px = playerContext.position.x;
@@ -1734,10 +1772,25 @@ function createEcosystem(
     28
   );
 
+  let activePlanetCiv = 'wild';
+
+  function isInsideSettlement(x, z) {
+    if (activePlanetCiv === 'tribal') {
+      for (const v of TRIBAL_VILLAGES) {
+        if (Math.hypot(x - v.x, z - v.z) < 22) return true;
+      }
+    } else if (activePlanetCiv === 'raider') {
+      if (Math.hypot(x - RAIDER_CITY_CENTER.x, z - RAIDER_CITY_CENTER.z) < 38) return true;
+    } else if (activePlanetCiv === 'cyber') {
+      if (Math.hypot(x - CYBER_CITY_CENTER.x, z - CYBER_CITY_CENTER.z) < 42) return true;
+    }
+    return false;
+  }
+
   function pickProceduralSpawnNear(centerPos) {
     const cx = centerPos ? centerPos.x : 0;
     const cz = centerPos ? centerPos.z : 0;
-    for (let attempt = 0; attempt < 10; attempt++) {
+    for (let attempt = 0; attempt < 12; attempt++) {
       const angle = rng() * Math.PI * 2;
       const dist = 24 + rng() * 34;
       let x = cx + Math.cos(angle) * dist;
@@ -1748,7 +1801,7 @@ function createEcosystem(
         x *= s;
         z *= s;
       }
-      if (!isPositionBlocked(x, z, 1.8)) return { x, z };
+      if (!isPositionBlocked(x, z, 1.8) && !isInsideSettlement(x, z)) return { x, z };
     }
     return { x: cx + 22, z: cz + 22 };
   }
@@ -1906,7 +1959,47 @@ function createEcosystem(
     enemies.push(guard);
   }
 
+  const civCitizens = [];
+  for (let i = 0; i < 6; i++) {
+    const cInfo = buildRaceHumanoidMesh('elf', 1.0);
+    cInfo.group.visible = false;
+    scene.add(cInfo.group);
+    const citizen = {
+      kind: 'citizen',
+      faction: 'merchant',
+      aiTrait: 'passive',
+      maxHp: 65,
+      baseMaxHp: 65,
+      hp: 65,
+      patrolSpeed: 2.2,
+      chaseSpeed: 6.0,
+      detectRadius: 16,
+      hitRadius: 1.3,
+      damage: 14,
+      baseDamage: 14,
+      loot: [
+        { type: 'basic', amount: 4, heal: 0 },
+        { type: 'chitin', amount: 3, heal: 0 },
+      ],
+      respawnDelay: 20,
+      homePos: new THREE.Vector2(0, 0),
+      group: cInfo.group,
+      flashMaterials: cInfo.flashMaterials,
+      active: false,
+      respawnTimer: 0,
+      flashTimer: 0,
+      hitInvulnTimer: 0,
+      attackCooldown: 0,
+      knockbackVel: new THREE.Vector3(),
+      waypoint: new THREE.Vector2(0, 0),
+      animPhase: i * 1.1,
+    };
+    civCitizens.push(citizen);
+    enemies.push(citizen);
+  }
+
   function setPlanet(planet, planetStatus = null) {
+    activePlanetCiv = planet.civilization;
     const showMerchant = planet.civilization === 'tribal' || planet.civilization === 'cyber';
     const showRaider = planet.civilization === 'raider' || planet.civilization === 'cyber';
     const showCyber = planet.civilization === 'cyber';
@@ -2000,6 +2093,48 @@ function createEcosystem(
         getTerrainHeight(g.homePos.x, g.homePos.y),
         g.homePos.y
       );
+    }
+
+    // Populate Tribal villages, Raider city, or Cyber city with dominantRace humanoids
+    for (let i = 0; i < civCitizens.length; i++) {
+      const c = civCitizens[i];
+      if (isWild || !planet.dominantRace) {
+        c.active = false;
+        c.group.visible = false;
+        continue;
+      }
+
+      scene.remove(c.group);
+      const cVisual = buildRaceHumanoidMesh(planet.dominantRace, 1.0);
+      scene.add(cVisual.group);
+      c.group = cVisual.group;
+      c.flashMaterials = cVisual.flashMaterials;
+      c.active = true;
+      c.group.visible = true;
+      c.faction = planet.civilization === 'raider' ? 'raider' : 'merchant';
+      c.aiTrait = planet.civilization === 'raider' ? 'territorial' : 'passive';
+
+      let hx = 0;
+      let hz = 0;
+      if (planet.civilization === 'tribal') {
+        const v = TRIBAL_VILLAGES[i % TRIBAL_VILLAGES.length];
+        hx = v.x + (i % 2 === 0 ? -5.5 : 5.5);
+        hz = v.z + (i % 2 === 0 ? 4.5 : -4.5);
+      } else if (planet.civilization === 'raider') {
+        const angle = (i / civCitizens.length) * Math.PI * 2;
+        hx = RAIDER_CITY_CENTER.x + Math.cos(angle) * 10;
+        hz = RAIDER_CITY_CENTER.z + Math.sin(angle) * 10;
+      } else {
+        const angle = (i / civCitizens.length) * Math.PI * 2;
+        hx = CYBER_CITY_CENTER.x + Math.cos(angle) * 12;
+        hz = CYBER_CITY_CENTER.z + Math.sin(angle) * 12;
+      }
+
+      c.homePos.set(hx, hz);
+      c.waypoint.set(hx, hz);
+      c.hp = Math.round(c.baseMaxHp * tierMultiplier);
+      c.maxHp = c.hp;
+      c.group.position.set(hx, getTerrainHeight(hx, hz), hz);
     }
 
     // Bring squad followers with the player to the new planet
