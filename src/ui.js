@@ -1,21 +1,172 @@
+import * as THREE from 'three';
+import { createPlayer } from './creature.js';
 import { GALAXY_PLANETS, CIV_LABELS } from './galaxy.js';
-import { generatePlanetSpecies, GENE_SLOTS } from './speciesGenerator.js';
+import { generatePlanetSpecies } from './speciesGenerator.js';
 
-const SPLICE_BIOMASS_COST = 2;
+const ATTACH_BIOMASS_COST = 2;
 
 /**
- * Creates and manages the Cocoon / Gene Splicing modal UI (5 hybrid anatomy slots).
+ * Creates and manages the Spore-style Free-Form Creature Editor modal UI.
  */
 export function createEvolutionUI({ player, playerState, baseMaxHp, onHudUpdate, onSave }) {
   const modal = document.getElementById('cocoon-modal');
-  const grid = document.getElementById('cocoon-grid');
   const feedbackEl = document.getElementById('cocoon-feedback');
   const noteEl = document.getElementById('cocoon-stage2-note');
   const openBtn = document.getElementById('btn-cocoon');
   const closeBtn = document.getElementById('btn-cocoon-close');
 
+  const canvas = document.getElementById('editor-canvas');
+  const bankListEl = document.getElementById('editor-bank-list');
+  const attachedListEl = document.getElementById('editor-attached-list');
+  const inspectorEl = document.getElementById('editor-inspector');
+  const inspectorNameEl = document.getElementById('inspector-name');
+  const mirrorCheck = document.getElementById('att-mirror');
+  const deleteBtn = document.getElementById('att-delete');
+  const sliderPx = document.getElementById('att-px');
+  const sliderPy = document.getElementById('att-py');
+  const sliderPz = document.getElementById('att-pz');
+  const sliderRx = document.getElementById('att-rx');
+  const sliderRy = document.getElementById('att-ry');
+  const sliderRz = document.getElementById('att-rz');
+  const sliderScale = document.getElementById('att-scale');
+
   let open = false;
   let feedbackTimeout = null;
+  let activeBrushGene = null;
+  let selectedAttId = null;
+
+  // Dedicated lightweight 3D preview scene for the Creature Editor
+  let previewInit = false;
+  let previewRenderer = null;
+  let previewScene = null;
+  let previewCamera = null;
+  let previewCreature = null;
+  let orbitYaw = 0.45;
+  let orbitPitch = 0.35;
+  let orbitDist = 3.6;
+  let isDragging = false;
+  let dragMoved = false;
+  let lastMouseX = 0;
+  let lastMouseY = 0;
+  let previewRaf = null;
+  const raycaster = new THREE.Raycaster();
+  const pointerNdc = new THREE.Vector2();
+
+  function initPreview() {
+    if (previewInit || !canvas) return;
+    previewInit = true;
+
+    previewScene = new THREE.Scene();
+    previewScene.background = new THREE.Color(0x241b15);
+
+    const hemi = new THREE.HemisphereLight(0xe6a87c, 0x263022, 1.0);
+    previewScene.add(hemi);
+
+    const dir = new THREE.DirectionalLight(0xffcf99, 1.8);
+    dir.position.set(4, 7, 5);
+    previewScene.add(dir);
+
+    const grid = new THREE.GridHelper(6, 10, 0x7d684c, 0x3b2f25);
+    previewScene.add(grid);
+
+    previewCreature = createPlayer();
+    previewScene.add(previewCreature.group);
+
+    previewCamera = new THREE.PerspectiveCamera(45, canvas.width / canvas.height, 0.1, 50);
+    previewRenderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+    previewRenderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    previewRenderer.setSize(canvas.clientWidth || 420, canvas.clientHeight || 290, false);
+
+    canvas.addEventListener('mousedown', (e) => {
+      isDragging = true;
+      dragMoved = false;
+      lastMouseX = e.clientX;
+      lastMouseY = e.clientY;
+    });
+
+    window.addEventListener('mousemove', (e) => {
+      if (!isDragging || !open) return;
+      const dx = e.clientX - lastMouseX;
+      const dy = e.clientY - lastMouseY;
+      if (Math.abs(dx) + Math.abs(dy) > 3) dragMoved = true;
+      lastMouseX = e.clientX;
+      lastMouseY = e.clientY;
+      orbitYaw -= dx * 0.012;
+      orbitPitch = THREE.MathUtils.clamp(orbitPitch + dy * 0.01, -0.35, 1.15);
+    });
+
+    window.addEventListener('mouseup', () => {
+      isDragging = false;
+    });
+
+    canvas.addEventListener('click', (e) => {
+      if (dragMoved || !activeBrushGene) return;
+      if (playerState.dna.basic < ATTACH_BIOMASS_COST) {
+        showFeedback(`BUTUH ${ATTACH_BIOMASS_COST} DNA DASAR!`);
+        return;
+      }
+
+      const rect = canvas.getBoundingClientRect();
+      pointerNdc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      pointerNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+
+      raycaster.setFromCamera(pointerNdc, previewCamera);
+      const targets = previewCreature.getBodyRaycastTargets();
+      const hits = raycaster.intersectObjects(targets, false);
+      if (hits.length === 0) return;
+
+      const hit = hits[0];
+      const localPos = previewCreature.anchors.bodyGroup.worldToLocal(hit.point.clone());
+
+      playerState.dna.basic -= ATTACH_BIOMASS_COST;
+      const created = player.addAttachment({
+        ...activeBrushGene,
+        position: [
+          Number(localPos.x.toFixed(2)),
+          Number(localPos.y.toFixed(2)),
+          Number(localPos.z.toFixed(2)),
+        ],
+        rotation: [0, 0, 0],
+        scale: 1,
+        mirrored: Math.abs(localPos.x) > 0.12,
+      });
+
+      selectedAttId = created.id;
+      syncPlayerStatsAndSave();
+      refresh();
+      showFeedback(`DITEMPEL: ${created.speciesName.toUpperCase()} (${created.traitName.toUpperCase()})`);
+    });
+  }
+
+  function syncPreviewCreature() {
+    if (!previewCreature) return;
+    for (const [slot, gene] of Object.entries(player.splicedGenes || {})) {
+      previewCreature.applyGeneSplice(slot, gene);
+    }
+    previewCreature.setAttachments(player.attachments);
+  }
+
+  function renderPreviewLoop() {
+    if (!open) return;
+    previewRaf = requestAnimationFrame(renderPreviewLoop);
+    if (!previewRenderer || !previewScene || !previewCamera) return;
+
+    const w = canvas.clientWidth || 420;
+    const h = canvas.clientHeight || 290;
+    if (canvas.width !== w || canvas.height !== h) {
+      previewRenderer.setSize(w, h, false);
+      previewCamera.aspect = w / h;
+      previewCamera.updateProjectionMatrix();
+    }
+
+    const cx = Math.sin(orbitYaw) * Math.cos(orbitPitch) * orbitDist;
+    const cy = 0.9 + Math.sin(orbitPitch) * orbitDist;
+    const cz = Math.cos(orbitYaw) * Math.cos(orbitPitch) * orbitDist;
+    previewCamera.position.set(cx, cy, cz);
+    previewCamera.lookAt(0, 0.9, 0);
+
+    previewRenderer.render(previewScene, previewCamera);
+  }
 
   function showFeedback(text) {
     if (!feedbackEl) return;
@@ -27,15 +178,8 @@ export function createEvolutionUI({ player, playerState, baseMaxHp, onHudUpdate,
     }, 1800);
   }
 
-  function handleSplice(slotId, gene) {
-    if (gene && playerState.dna.basic < SPLICE_BIOMASS_COST) return;
-
-    if (gene) {
-      playerState.dna.basic -= SPLICE_BIOMASS_COST;
-    }
-
+  function syncPlayerStatsAndSave() {
     const prevMaxHp = playerState.maxHp;
-    player.applyGeneSplice(slotId, gene);
     playerState.maxHp =
       baseMaxHp + player.stats.maxHpBonus + (playerState.signatureBonuses?.maxHp || 0);
     if (playerState.maxHp > prevMaxHp) {
@@ -43,107 +187,139 @@ export function createEvolutionUI({ player, playerState, baseMaxHp, onHudUpdate,
     } else if (playerState.hp > playerState.maxHp) {
       playerState.hp = playerState.maxHp;
     }
-
+    syncPreviewCreature();
     onHudUpdate();
     if (onSave) onSave();
-    refresh(slotId);
-    showFeedback(
-      gene
-        ? `GENE SPLICED: ${gene.speciesName.toUpperCase()} (${gene.traitName.toUpperCase()})`
-        : `SLOT ${slotId.toUpperCase()} DIKEMBALIKAN KE ASLI`
-    );
   }
 
-  function refresh(justUpgradedId = null) {
-    if (!grid) return;
-    grid.innerHTML = '';
+  function syncInspector() {
+    const att = player.attachments.find((a) => a.id === selectedAttId);
+    if (!inspectorEl) return;
+    if (!att) {
+      inspectorEl.hidden = true;
+      return;
+    }
+    inspectorEl.hidden = false;
+    if (inspectorNameEl) {
+      inspectorNameEl.textContent = `${att.speciesName.toUpperCase()} (${att.traitName.toUpperCase()})`;
+    }
+    if (mirrorCheck) mirrorCheck.checked = att.mirrored;
+    if (sliderPx) sliderPx.value = att.position[0];
+    if (sliderPy) sliderPy.value = att.position[1];
+    if (sliderPz) sliderPz.value = att.position[2];
+    if (sliderRx) sliderRx.value = att.rotation[0];
+    if (sliderRy) sliderRy.value = att.rotation[1];
+    if (sliderRz) sliderRz.value = att.rotation[2];
+    if (sliderScale) sliderScale.value = att.scale;
+  }
 
+  function bindInspectorEvents() {
+    const updateFromSliders = () => {
+      if (!selectedAttId) return;
+      player.updateAttachment(selectedAttId, {
+        position: [Number(sliderPx.value), Number(sliderPy.value), Number(sliderPz.value)],
+        rotation: [Number(sliderRx.value), Number(sliderRy.value), Number(sliderRz.value)],
+        scale: Number(sliderScale.value),
+        mirrored: Boolean(mirrorCheck.checked),
+      });
+      syncPreviewCreature();
+      if (onSave) onSave();
+    };
+
+    for (const el of [sliderPx, sliderPy, sliderPz, sliderRx, sliderRy, sliderRz, sliderScale, mirrorCheck]) {
+      if (el) el.addEventListener('input', updateFromSliders);
+    }
+
+    if (deleteBtn) {
+      deleteBtn.addEventListener('click', () => {
+        if (!selectedAttId) return;
+        player.removeAttachment(selectedAttId);
+        selectedAttId = player.attachments[0]?.id || null;
+        syncPlayerStatsAndSave();
+        refresh();
+        showFeedback('BAGIAN DILEPAS');
+      });
+    }
+  }
+  bindInspectorEvents();
+
+  function refresh() {
     const bankList = Object.values(playerState.geneBank || {});
+    if (!activeBrushGene && bankList.length > 0) {
+      activeBrushGene = bankList[0];
+    }
+
     if (noteEl) {
       noteEl.hidden = false;
-      noteEl.textContent = `GENE BANK: ${bankList.length} GEN SPESIES TERKUMPUL · BIAYA PASANG: ${SPLICE_BIOMASS_COST} DNA DASAR (BIOMASSA). Gabungkan gen dari spesies berbeda ke 5 slot anatomi.`;
+      noteEl.textContent = `BANK GEN: ${bankList.length} GEN · BIOMASSA: ${playerState.dna.basic} DNA DASAR (Biaya tempel: ${ATTACH_BIOMASS_COST} DNA Dasar/bagian).`;
     }
 
-    for (const slot of GENE_SLOTS) {
-      const currentGene = player.splicedGenes[slot.id];
-      const matchingGenes = bankList.filter((g) => g.partType === slot.id);
-
-      const card = document.createElement('div');
-      card.className = 'evo-card';
-      if (currentGene) card.classList.add('is-chosen');
-      if (justUpgradedId === slot.id) card.classList.add('is-upgraded');
-
-      card.innerHTML = `
-        <div class="evo-card-top">
-          <span class="evo-slot">${slot.label.toUpperCase()}</span>
-          <span class="evo-level">${currentGene ? currentGene.archetype.toUpperCase() : 'BAWAAN ASLI'}</span>
-        </div>
-        <h3 class="evo-name">${currentGene ? currentGene.speciesName : 'Anatomi Asli'}</h3>
-        <p class="evo-effect">
-          ${
-            currentGene
-              ? `Trait: <strong>${currentGene.traitName}</strong> — ${currentGene.traitDesc}`
-              : 'Belum ada gen hibrida terpasang pada slot ini.'
-          }
-        </p>
-      `;
-
-      if (matchingGenes.length > 0) {
-        const select = document.createElement('select');
-        select.className = 'cocoon-close';
-        select.style.width = '100%';
-        select.style.marginBottom = '6px';
-
-        for (const g of matchingGenes) {
-          const opt = document.createElement('option');
-          opt.value = g.speciesId;
-          opt.textContent = `${g.speciesName} (${g.archetype} · ${g.traitName})`;
-          if (currentGene && currentGene.speciesId === g.speciesId) {
-            opt.selected = true;
-          }
-          select.appendChild(opt);
-        }
-        card.appendChild(select);
-
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'evo-btn';
-        const canSplice = playerState.dna.basic >= SPLICE_BIOMASS_COST;
-        btn.textContent = canSplice
-          ? `PASANG GEN (${SPLICE_BIOMASS_COST} DASAR)`
-          : `BUTUH ${SPLICE_BIOMASS_COST} DNA DASAR`;
-        btn.disabled = !canSplice;
-        btn.addEventListener('click', () => {
-          const chosen = matchingGenes.find((g) => g.speciesId === select.value);
-          if (chosen) handleSplice(slot.id, chosen);
-        });
-        card.appendChild(btn);
+    if (bankListEl) {
+      bankListEl.innerHTML = '';
+      if (bankList.length === 0) {
+        bankListEl.innerHTML =
+          '<p class="editor-hint">Serap makhluk liar di arena untuk membuka bagian tubuh di Bank Gen.</p>';
       } else {
-        const hint = document.createElement('p');
-        hint.className = 'evo-effect';
-        hint.textContent = 'Serap spesies liar dengan gen slot ini untuk membuka.';
-        card.appendChild(hint);
+        for (const g of bankList) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'editor-item';
+          if (activeBrushGene && activeBrushGene.speciesId === g.speciesId) {
+            btn.classList.add('is-selected');
+          }
+          btn.innerHTML = `
+            <span><strong>${g.speciesName}</strong> (${g.partType.toUpperCase()} · ${g.archetype})</span>
+            <span class="dna-basic">${g.traitName}</span>
+          `;
+          btn.addEventListener('click', () => {
+            activeBrushGene = g;
+            refresh();
+          });
+          bankListEl.appendChild(btn);
+        }
       }
-
-      if (currentGene) {
-        const resetBtn = document.createElement('button');
-        resetBtn.type = 'button';
-        resetBtn.className = 'cocoon-close';
-        resetBtn.style.marginTop = '4px';
-        resetBtn.textContent = 'LEPAS GEN (KEMBALI ASLI)';
-        resetBtn.addEventListener('click', () => handleSplice(slot.id, null));
-        card.appendChild(resetBtn);
-      }
-
-      grid.appendChild(card);
     }
+
+    if (attachedListEl) {
+      attachedListEl.innerHTML = '';
+      if (player.attachments.length === 0) {
+        attachedListEl.innerHTML =
+          '<p class="editor-hint">Belum ada bagian terpasang. Pilih gen di atas lalu klik permukaan tubuh alien di preview 3D.</p>';
+      } else {
+        for (const att of player.attachments) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'editor-item';
+          if (att.id === selectedAttId) btn.classList.add('is-selected');
+          btn.innerHTML = `
+            <span>${att.speciesName} (${att.partType.toUpperCase()})</span>
+            <span>${att.mirrored ? 'MIRROR' : 'SINGLE'} · ${att.scale.toFixed(1)}x</span>
+          `;
+          btn.addEventListener('click', () => {
+            selectedAttId = att.id;
+            refresh();
+          });
+          attachedListEl.appendChild(btn);
+        }
+      }
+    }
+
+    syncPreviewCreature();
+    syncInspector();
   }
 
   function setOpen(nextOpen) {
     open = nextOpen;
     if (modal) modal.hidden = !open;
     if (openBtn) openBtn.setAttribute('aria-expanded', String(open));
-    if (open) refresh();
+    if (open) {
+      initPreview();
+      refresh();
+      renderPreviewLoop();
+    } else if (previewRaf) {
+      cancelAnimationFrame(previewRaf);
+      previewRaf = null;
+    }
   }
 
   if (openBtn) openBtn.addEventListener('click', () => setOpen(!open));

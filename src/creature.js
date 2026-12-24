@@ -267,6 +267,11 @@ export function createPlayer() {
     tail: null,
   };
 
+  // Free-form modular attachments (Spore-style)
+  const attachments = [];
+  const attachmentGroup = new THREE.Group();
+  bodyGroup.add(attachmentGroup);
+
   const spliceMeshes = {
     torso: new THREE.Group(),
     head: new THREE.Group(),
@@ -325,7 +330,11 @@ export function createPlayer() {
     stats.thornsDamage = 0;
     stats.diplomacyMultiplier = 1;
 
-    for (const gene of Object.values(splicedGenes)) {
+    const allTraits = [
+      ...Object.values(splicedGenes).filter(Boolean),
+      ...attachments,
+    ];
+    for (const gene of allTraits) {
       if (!gene) continue;
       if (gene.traitId === 'slime_regen') stats.hpRegenPerSec += 2.5;
       else if (gene.traitId === 'glide') stats.gravityScale = Math.min(stats.gravityScale, 0.55);
@@ -342,6 +351,122 @@ export function createPlayer() {
         stats.diplomacyMultiplier += 0.35;
       }
     }
+  }
+
+  function buildSingleAttachmentMesh(att) {
+    const matType = att.material || att.materialType || 'rough';
+    const mainMat = createSpeciesMaterial(att.color, matType, att.accentColor || att.color);
+    const group = new THREE.Group();
+
+    let geo;
+    if (att.partType === 'head' || att.archetype === 'insectoid') {
+      geo = new THREE.ConeGeometry(0.16, 0.55, 5);
+    } else if (att.partType === 'back' || att.archetype === 'floater') {
+      geo = new THREE.BoxGeometry(0.65, 0.1, 0.42);
+    } else if (att.partType === 'limbs') {
+      geo = new THREE.CapsuleGeometry(0.12, 0.42, 3, 6);
+    } else if (att.partType === 'tail' || att.archetype === 'serpentine') {
+      geo = new THREE.ConeGeometry(0.2, 0.85, 6);
+      geo.rotateX(-Math.PI / 2);
+    } else {
+      geo =
+        att.archetype === 'slime'
+          ? new THREE.IcosahedronGeometry(0.3, 1)
+          : new THREE.DodecahedronGeometry(0.28, 0);
+    }
+
+    const mesh = new THREE.Mesh(geo, mainMat);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    group.add(mesh);
+    return group;
+  }
+
+  function rebuildAttachments() {
+    clearGroup(attachmentGroup);
+    for (let i = 0; i < attachments.length; i++) {
+      const att = attachments[i];
+      const part = buildSingleAttachmentMesh(att);
+      part.position.set(att.position[0], att.position[1], att.position[2]);
+      part.rotation.set(att.rotation[0], att.rotation[1], att.rotation[2]);
+      part.scale.setScalar(att.scale);
+      attachmentGroup.add(part);
+
+      if (att.mirrored && Math.abs(att.position[0]) > 0.04) {
+        const twin = buildSingleAttachmentMesh(att);
+        twin.position.set(-att.position[0], att.position[1], att.position[2]);
+        twin.rotation.set(att.rotation[0], -att.rotation[1], -att.rotation[2]);
+        twin.scale.setScalar(att.scale);
+        attachmentGroup.add(twin);
+      }
+    }
+  }
+
+  function addAttachment(attData) {
+    const id = attData.id || `att_${Date.now()}_${Math.floor(Math.random() * 10000)}`;
+    const item = {
+      id,
+      speciesId: attData.speciesId,
+      speciesName: attData.speciesName || 'Gen Hibrida',
+      partType: attData.partType || 'back',
+      traitId: attData.traitId,
+      traitName: attData.traitName || '',
+      traitDesc: attData.traitDesc || '',
+      archetype: attData.archetype || 'quadruped',
+      color: attData.color ?? 0x6e4e37,
+      accentColor: attData.accentColor ?? attData.color ?? 0x8ea83e,
+      material: attData.material || attData.materialType || 'rough',
+      position: [...(attData.position || [0, 0.4, 0])],
+      rotation: [...(attData.rotation || [0, 0, 0])],
+      scale: Number(attData.scale) || 1,
+      mirrored: Boolean(attData.mirrored),
+    };
+    attachments.push(item);
+    rebuildAttachments();
+    recalcStats();
+    mutationPulseTimer = 0.55;
+    return item;
+  }
+
+  function updateAttachment(id, patch) {
+    const item = attachments.find((a) => a.id === id);
+    if (!item) return null;
+    if (patch.position) item.position = [...patch.position];
+    if (patch.rotation) item.rotation = [...patch.rotation];
+    if (patch.scale !== undefined) item.scale = Number(patch.scale);
+    if (patch.mirrored !== undefined) item.mirrored = Boolean(patch.mirrored);
+    rebuildAttachments();
+    return item;
+  }
+
+  function removeAttachment(id) {
+    const idx = attachments.findIndex((a) => a.id === id);
+    if (idx === -1) return false;
+    attachments.splice(idx, 1);
+    rebuildAttachments();
+    recalcStats();
+    return true;
+  }
+
+  function setAttachments(list) {
+    attachments.length = 0;
+    if (Array.isArray(list)) {
+      for (const item of list) {
+        attachments.push({
+          ...item,
+          position: [...(item.position || [0, 0.4, 0])],
+          rotation: [...(item.rotation || [0, 0, 0])],
+          scale: Number(item.scale) || 1,
+          mirrored: Boolean(item.mirrored),
+        });
+      }
+    }
+    rebuildAttachments();
+    recalcStats();
+  }
+
+  function getBodyRaycastTargets() {
+    return [torso, belly, head, snout, tail];
   }
 
   function buildHybridSlot(slot, gene) {
@@ -899,8 +1024,14 @@ export function createPlayer() {
     stats,
     mutationLevels,
     splicedGenes,
+    attachments,
     applyMutation,
     applyGeneSplice,
+    addAttachment,
+    updateAttachment,
+    removeAttachment,
+    setAttachments,
+    getBodyRaycastTargets,
     update(elapsed, delta, { speedRatio, isGrounded, verticalVelocity }) {
       if (speedRatio > 0.02 && isGrounded) {
         walkCycle += delta * (7.5 + speedRatio * 5.5);

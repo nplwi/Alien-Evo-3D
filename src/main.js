@@ -112,7 +112,9 @@ const playerState = {
 };
 
 function isWarpGateUnlocked() {
-  const splicedCount = Object.values(player.splicedGenes).filter(Boolean).length;
+  const splicedCount =
+    Object.values(player.splicedGenes).filter(Boolean).length +
+    player.attachments.length;
   return (
     splicedCount >= 2 ||
     playerState.biomassCores >= 1 ||
@@ -142,8 +144,27 @@ function loadSave() {
     const raw = localStorage.getItem(SAVE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw);
-    if (!parsed || !parsed.dna || !parsed.mutations) return null;
-    return parsed;
+    if (!parsed || typeof parsed !== 'object' || !parsed.dna) return null;
+    return {
+      mode: parsed.mode === 'hardcore' ? 'hardcore' : 'normal',
+      biomeIndex: Number(parsed.biomeIndex) || 0,
+      conqueredPlanets: Number(parsed.conqueredPlanets) || 0,
+      currentPlanetConquered: Boolean(parsed.currentPlanetConquered),
+      biomassCores: Number(parsed.biomassCores) || 0,
+      planetStatuses: parsed.planetStatuses || {},
+      dna: {
+        basic: Number(parsed.dna.basic) || 0,
+        chitin: Number(parsed.dna.chitin) || 0,
+        predator: Number(parsed.dna.predator) || 0,
+      },
+      reputation: parsed.reputation || {},
+      behaviorVectors: parsed.behaviorVectors || {},
+      dynamicTitle: parsed.dynamicTitle || '',
+      discoveredSpecies: parsed.discoveredSpecies || {},
+      geneBank: parsed.geneBank || {},
+      splicedGenes: parsed.splicedGenes || {},
+      attachments: Array.isArray(parsed.attachments) ? parsed.attachments : [],
+    };
   } catch {
     return null;
   }
@@ -166,6 +187,11 @@ function writeSave() {
       discoveredSpecies: { ...playerState.discoveredSpecies },
       geneBank: { ...playerState.geneBank },
       splicedGenes: { ...player.splicedGenes },
+      attachments: player.attachments.map((a) => ({
+        ...a,
+        position: [...a.position],
+        rotation: [...a.rotation],
+      })),
       signatureBonuses: { ...playerState.signatureBonuses },
       updatedAt: Date.now(),
     };
@@ -206,12 +232,6 @@ function updateHud() {
   if (dnaChitinEl) dnaChitinEl.textContent = String(playerState.dna.chitin);
   if (dnaPredatorEl) dnaPredatorEl.textContent = String(playerState.dna.predator);
 
-  const path = player.evolutionPath ? EVOLUTION_PATHS[player.evolutionPath] : null;
-  if (evoTitleBadgeEl) {
-    evoTitleBadgeEl.textContent = path ? path.title : 'LARVA ORGANIK';
-    evoTitleBadgeEl.className = 'evo-title-badge';
-    if (path) evoTitleBadgeEl.classList.add(`is-${path.id}`);
-  }
   const life = behavior.computeDynamicTitle();
   if (lifePathBadgeEl) {
     lifePathBadgeEl.textContent = life.title;
@@ -219,13 +239,15 @@ function updateHud() {
     if (life.cls) lifePathBadgeEl.classList.add(life.cls);
   }
   if (activeTraitsEl) {
-    const activeTraits = Object.values(player.splicedGenes)
-      .filter(Boolean)
-      .map((g) => g.traitName);
+    const activeTraits = [
+      ...Object.values(player.splicedGenes).filter(Boolean),
+      ...player.attachments,
+    ].map((g) => g.traitName).filter(Boolean);
+    const uniqueTraits = [...new Set(activeTraits)];
     activeTraitsEl.textContent =
-      activeTraits.length > 0
-        ? `Trait Aktif: ${activeTraits.join(' · ')}`
-        : 'Trait Aktif: Belum ada gen terpasang';
+      uniqueTraits.length > 0
+        ? `Trait Aktif: ${uniqueTraits.join(' · ')}`
+        : 'Trait Aktif: Belum ada bagian terpasang';
   }
   if (behaviorBarsEl) {
     behaviorBarsEl.innerHTML = '';
@@ -573,6 +595,7 @@ function startNewRun(mode) {
   for (const slot of Object.keys(player.splicedGenes)) {
     player.applyGeneSplice(slot, null);
   }
+  player.setAttachments([]);
   skillCooldownTimer = 0;
 
   playerState.maxHp = BASE_MAX_HP;
@@ -628,6 +651,7 @@ function continueSavedRun() {
   for (const slot of Object.keys(player.splicedGenes)) {
     player.applyGeneSplice(slot, savedSplices[slot] || null);
   }
+  player.setAttachments(saved.attachments || []);
   skillCooldownTimer = 0;
 
   playerState.maxHp = BASE_MAX_HP + player.stats.maxHpBonus + playerState.signatureBonuses.maxHp;

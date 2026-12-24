@@ -445,6 +445,8 @@ export function createWorld(scene) {
   const ecosystem = createEcosystem(scene, rng, {
     resolveCollision,
     isPositionBlocked,
+    addCircleCollider,
+    addBoxCollider,
   });
 
   // Warp Gate / Ark Organik at northern edge
@@ -1105,7 +1107,11 @@ function createPredatorMesh() {
  * @param {THREE.Scene} scene
  * @param {() => number} rng
  */
-function createEcosystem(scene, rng, { resolveCollision, isPositionBlocked }) {
+function createEcosystem(
+  scene,
+  rng,
+  { resolveCollision, isPositionBlocked, addCircleCollider, addBoxCollider }
+) {
   const spores = [];
   for (let i = 0; i < 12; i++) {
     const mesh = createSporeMesh();

@@ -934,6 +934,131 @@ canvas {
   line-height: 1.35;
 }
 
+/* Free-Form Creature Editor */
+.editor-dialog {
+  width: min(940px, 100%);
+}
+
+.editor-layout {
+  display: grid;
+  grid-template-columns: 1.15fr 1fr;
+  gap: 16px;
+}
+
+@media (max-width: 780px) {
+  .editor-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+.editor-left {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.editor-canvas {
+  width: 100%;
+  height: 290px;
+  background-color: #241b15;
+  border: 2px solid #d8c5a3;
+  cursor: crosshair;
+}
+
+.editor-hint {
+  font-size: 11px;
+  color: #c9b48e;
+  line-height: 1.35;
+}
+
+.editor-inspector {
+  background-color: #221b15;
+  border: 2px solid #7d684c;
+  padding: 10px;
+}
+
+.editor-inspector[hidden] {
+  display: none;
+}
+
+.inspector-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+.inspector-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #f3e8d2;
+  margin-bottom: 8px;
+  cursor: pointer;
+}
+
+.inspector-sliders {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px 10px;
+}
+
+.inspector-sliders label {
+  display: flex;
+  flex-direction: column;
+  font-size: 10px;
+  font-weight: 700;
+  color: #c9b48e;
+  gap: 2px;
+}
+
+.editor-right {
+  display: flex;
+  flex-direction: column;
+  max-height: 460px;
+  overflow-y: auto;
+}
+
+.editor-subhead {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #d99b43;
+  margin-bottom: 6px;
+}
+
+.editor-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.editor-item {
+  cursor: pointer;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  text-align: left;
+  background-color: #221b15;
+  border: 2px solid #493b2c;
+  padding: 8px 10px;
+  color: #f3e8d2;
+  font-family: inherit;
+  font-size: 11px;
+}
+
+.editor-item:hover {
+  border-color: #d8c5a3;
+}
+
+.editor-item.is-selected {
+  border-color: #a8c454;
+  background-color: #2c381f;
+}
+
 .evo-card.is-undiscovered {
   opacity: 0.68;
   border-style: dashed;

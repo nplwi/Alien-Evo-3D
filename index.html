@@ -158,20 +158,56 @@
       </div>
     </section>
 
-    <!-- Cocoon / Gene Splicing Modal -->
+    <!-- Cocoon / Free-Form Creature Editor Modal -->
     <section id="cocoon-modal" class="cocoon-modal" role="dialog" aria-modal="true" aria-labelledby="cocoon-title" hidden>
-      <div class="cocoon-dialog">
+      <div class="cocoon-dialog editor-dialog">
         <header class="cocoon-header">
           <div>
-            <p class="cocoon-kicker">REKAYASA HIBRIDA // PAUSE</p>
-            <h2 id="cocoon-title" class="cocoon-title">KOKON GENE SPLICING</h2>
+            <p class="cocoon-kicker">FREE-FORM CREATURE EDITOR // PAUSE</p>
+            <h2 id="cocoon-title" class="cocoon-title">KOKON EVOLUSI (SPORE-STYLE)</h2>
           </div>
           <button id="btn-cocoon-close" class="cocoon-close" type="button">TUTUP [E]</button>
         </header>
 
-        <div id="cocoon-stage2-note" class="cocoon-stage2-note" hidden></div>
+        <div id="cocoon-stage2-note" class="cocoon-stage2-note"></div>
         <div id="cocoon-feedback" class="cocoon-feedback" aria-live="polite"></div>
-        <div id="cocoon-grid" class="cocoon-grid"></div>
+
+        <div class="editor-layout">
+          <div class="editor-left">
+            <canvas id="editor-canvas" class="editor-canvas" width="420" height="300"></canvas>
+            <p class="editor-hint">
+              Drag mouse: Putar kamera · Klik permukaan tubuh alien: Tempel bagian terpilih (2 DNA Dasar)
+            </p>
+
+            <div id="editor-inspector" class="editor-inspector" hidden>
+              <div class="inspector-head">
+                <span id="inspector-name" class="evo-slot">BAGIAN TERPILIH</span>
+                <button id="att-delete" class="cocoon-close" type="button">HAPUS</button>
+              </div>
+              <label class="inspector-check">
+                <input id="att-mirror" type="checkbox" />
+                <span>SIMETRI (MIRROR X)</span>
+              </label>
+              <div class="inspector-sliders">
+                <label>POS X <input id="att-px" type="range" min="-1.1" max="1.1" step="0.05" /></label>
+                <label>POS Y <input id="att-py" type="range" min="-0.8" max="1.2" step="0.05" /></label>
+                <label>POS Z <input id="att-pz" type="range" min="-1.3" max="1.3" step="0.05" /></label>
+                <label>ROT X <input id="att-rx" type="range" min="-3.14" max="3.14" step="0.1" /></label>
+                <label>ROT Y <input id="att-ry" type="range" min="-3.14" max="3.14" step="0.1" /></label>
+                <label>ROT Z <input id="att-rz" type="range" min="-3.14" max="3.14" step="0.1" /></label>
+                <label>UKURAN <input id="att-scale" type="range" min="0.4" max="2.2" step="0.1" /></label>
+              </div>
+            </div>
+          </div>
+
+          <div class="editor-right">
+            <h3 class="editor-subhead">BANK GEN / BAGIAN TUBUH</h3>
+            <div id="editor-bank-list" class="editor-list"></div>
+
+            <h3 class="editor-subhead" style="margin-top: 12px;">BAGIAN TERPASANG</h3>
+            <div id="editor-attached-list" class="editor-list"></div>
+          </div>
+        </div>
       </div>
     </section>
 
