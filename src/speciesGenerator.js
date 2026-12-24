@@ -13,6 +13,65 @@ export const MATERIAL_TYPES = ['rough', 'slime', 'cyber', 'biolum'];
 export const EXTRA_LIMBS = ['none', 'horns', 'spines', 'wings', 'tentacles'];
 export const AI_TRAITS = ['passive', 'timid', 'territorial', 'aggressive', 'intelligent'];
 
+export const HUMANOID_RACES = {
+  elf: {
+    id: 'elf',
+    name: 'Silvan (Elf)',
+    primary: 0x5b7a4c,
+    accent: 0xd4af37,
+    eye: 0xe6e0a8,
+    scale: [0.9, 1.18, 0.9],
+  },
+  orc: {
+    id: 'orc',
+    name: 'Brute (Orc)',
+    primary: 0x4a5934,
+    accent: 0x363a33,
+    eye: 0xe86a38,
+    scale: [1.3, 1.12, 1.25],
+  },
+  dwarf: {
+    id: 'dwarf',
+    name: 'Ironkin (Dwarf)',
+    primary: 0x7d6b58,
+    accent: 0xb87333,
+    eye: 0xffcf99,
+    scale: [1.18, 0.78, 1.15],
+  },
+  vampir: {
+    id: 'vampir',
+    name: 'Nocturn (Vampir)',
+    primary: 0xb8b0a8,
+    accent: 0x3b181e,
+    eye: 0xd92626,
+    scale: [0.96, 1.08, 0.96],
+  },
+  beastkin: {
+    id: 'beastkin',
+    name: 'Beastkin',
+    primary: 0x8c6342,
+    accent: 0xc9a87c,
+    eye: 0xffaa33,
+    scale: [1.02, 1.02, 1.02],
+  },
+  reptilian: {
+    id: 'reptilian',
+    name: 'Lizardfolk (Reptilian)',
+    primary: 0x486b4a,
+    accent: 0x8ea83e,
+    eye: 0xd9b84a,
+    scale: [1.05, 1.04, 1.08],
+  },
+  cyborg: {
+    id: 'cyborg',
+    name: 'Cyborg / Alien Maju',
+    primary: 0x5c6670,
+    accent: 0x76c7c0,
+    eye: 0x76c7c0,
+    scale: [1.04, 1.08, 1.04],
+  },
+};
+
 export const GENE_SLOTS = [
   { id: 'torso', label: 'Torso / Bentuk Dasar' },
   { id: 'head', label: 'Kepala' },
@@ -431,6 +490,124 @@ export function buildSpeciesMesh(species) {
     flashMaterials: [
       { mat: mainMat, baseEmissive, baseIntensity },
       { mat: accentMat, baseEmissive, baseIntensity },
+    ],
+  };
+}
+
+/**
+ * Builds a stylized low-poly humanoid NPC/Leader mesh for a specific dominant race.
+ * @param {keyof typeof HUMANOID_RACES} raceId
+ * @param {number} [overallScale]
+ */
+export function buildRaceHumanoidMesh(raceId, overallScale = 1.0) {
+  const race = HUMANOID_RACES[raceId] || HUMANOID_RACES.elf;
+  const group = new THREE.Group();
+
+  const bodyMat = new THREE.MeshStandardMaterial({
+    color: race.primary,
+    metalness: raceId === 'cyborg' ? 0.65 : 0.08,
+    roughness: raceId === 'cyborg' ? 0.32 : 0.8,
+    flatShading: true,
+  });
+  const accentMat = new THREE.MeshStandardMaterial({
+    color: race.accent,
+    metalness: raceId === 'dwarf' || raceId === 'cyborg' ? 0.6 : 0.1,
+    roughness: 0.55,
+    flatShading: true,
+  });
+  const eyeMat = new THREE.MeshStandardMaterial({
+    color: race.eye,
+    emissive: race.eye,
+    emissiveIntensity: raceId === 'vampir' || raceId === 'cyborg' ? 0.95 : 0.4,
+    flatShading: true,
+  });
+
+  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.36, 0.62, 4, 6), bodyMat);
+  torso.position.y = 1.02;
+  torso.castShadow = true;
+  group.add(torso);
+
+  const head = new THREE.Mesh(new THREE.DodecahedronGeometry(0.3, 0), bodyMat);
+  head.position.set(0, 1.68, 0.04);
+  head.castShadow = true;
+  group.add(head);
+
+  for (const side of [-1, 1]) {
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.62, 0.16), raceId === 'cyborg' ? accentMat : bodyMat);
+    arm.position.set(side * 0.48, 1.02, 0.04);
+    arm.rotation.z = side * 0.15;
+    arm.castShadow = true;
+    group.add(arm);
+
+    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.62, 0.18), raceId === 'cyborg' ? accentMat : bodyMat);
+    leg.position.set(side * 0.19, 0.31, 0);
+    leg.castShadow = true;
+    group.add(leg);
+
+    const eye = new THREE.Mesh(new THREE.IcosahedronGeometry(0.055, 0), eyeMat);
+    eye.position.set(side * 0.11, 1.72, 0.27);
+    group.add(eye);
+  }
+
+  // Race-specific anatomical features
+  if (raceId === 'elf') {
+    for (const side of [-1, 1]) {
+      const ear = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.32, 4), bodyMat);
+      ear.position.set(side * 0.32, 1.72, 0);
+      ear.rotation.z = -side * 1.1;
+      group.add(ear);
+    }
+  } else if (raceId === 'orc') {
+    for (const side of [-1, 1]) {
+      const tusk = new THREE.Mesh(new THREE.ConeGeometry(0.04, 0.18, 4), accentMat);
+      tusk.position.set(side * 0.11, 1.56, 0.28);
+      group.add(tusk);
+    }
+  } else if (raceId === 'dwarf') {
+    const beard = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.42, 5), accentMat);
+    beard.rotation.x = Math.PI;
+    beard.position.set(0, 1.4, 0.22);
+    group.add(beard);
+  } else if (raceId === 'vampir') {
+    const cloak = new THREE.Mesh(new THREE.ConeGeometry(0.55, 1.15, 5), accentMat);
+    cloak.position.set(0, 1.05, -0.15);
+    group.add(cloak);
+  } else if (raceId === 'beastkin') {
+    for (const side of [-1, 1]) {
+      const ear = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.24, 4), accentMat);
+      ear.position.set(side * 0.18, 1.98, 0.02);
+      group.add(ear);
+    }
+    const tail = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.65, 5), accentMat);
+    tail.rotation.x = -Math.PI / 2 + 0.3;
+    tail.position.set(0, 0.72, -0.45);
+    group.add(tail);
+  } else if (raceId === 'reptilian') {
+    const snout = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.36, 5), bodyMat);
+    snout.rotation.x = Math.PI / 2;
+    snout.position.set(0, 1.64, 0.34);
+    group.add(snout);
+    const tail = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.95, 5), accentMat);
+    tail.rotation.x = -Math.PI / 2 + 0.2;
+    tail.position.set(0, 0.68, -0.58);
+    group.add(tail);
+  } else if (raceId === 'cyborg') {
+    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.1, 0.16), eyeMat);
+    visor.position.set(0, 1.72, 0.24);
+    group.add(visor);
+  }
+
+  group.scale.set(
+    race.scale[0] * overallScale,
+    race.scale[1] * overallScale,
+    race.scale[2] * overallScale
+  );
+
+  return {
+    group,
+    flashMaterials: [
+      { mat: bodyMat, baseEmissive: 0x000000, baseIntensity: 0 },
+      { mat: accentMat, baseEmissive: 0x000000, baseIntensity: 0 },
     ],
   };
 }

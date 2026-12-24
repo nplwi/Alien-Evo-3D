@@ -1,5 +1,9 @@
 import * as THREE from 'three';
-import { generatePlanetSpecies, buildSpeciesMesh } from './speciesGenerator.js';
+import {
+  generatePlanetSpecies,
+  buildSpeciesMesh,
+  buildRaceHumanoidMesh,
+} from './speciesGenerator.js';
 import { GALAXY_PLANETS } from './galaxy.js';
 
 const PALETTE = {
@@ -618,6 +622,127 @@ export function createWorld(scene) {
           cap.position.y = 4.0;
           prop.add(cap);
           addCircleCollider(px, pz, 1.1, 'planet');
+        }
+      } else if (planet.dominantRace === 'elf') {
+        // Elf: Curved wooden houses on elevated stilts + soft glowing spore/gold lanterns
+        const roll = themeRng();
+        if (roll < 0.5) {
+          for (const sx of [-1.2, 1.2]) {
+            for (const sz of [-1.2, 1.2]) {
+              const stilt = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.24, 2.2, 5), stoneMat);
+              stilt.position.set(sx, 1.1, sz);
+              prop.add(stilt);
+            }
+          }
+          const cabin = new THREE.Mesh(new THREE.CylinderGeometry(2.1, 2.4, 2.0, 7), accentMat);
+          cabin.position.y = 3.1;
+          cabin.castShadow = true;
+          prop.add(cabin);
+          const roof = new THREE.Mesh(new THREE.ConeGeometry(2.8, 2.4, 7), glowMat);
+          roof.position.y = 5.2;
+          prop.add(roof);
+          addCircleCollider(px, pz, 2.4, 'planet');
+        } else {
+          const post = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.22, 3.6, 5), stoneMat);
+          post.position.y = 1.8;
+          prop.add(post);
+          const lantern = new THREE.Mesh(new THREE.OctahedronGeometry(0.55, 0), glowMat);
+          lantern.position.y = 3.9;
+          prop.add(lantern);
+          addCircleCollider(px, pz, 0.85, 'planet');
+        }
+      } else if (planet.dominantRace === 'orc') {
+        // Orc: Thick leather tents, skull totems, & large bonfires
+        const roll = themeRng();
+        if (roll < 0.45) {
+          const tent = new THREE.Mesh(new THREE.ConeGeometry(2.6, 3.2, 6), rustMat);
+          tent.position.y = 1.6;
+          tent.castShadow = true;
+          prop.add(tent);
+          addCircleCollider(px, pz, 2.6, 'planet');
+        } else if (roll < 0.75) {
+          const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.42, 3.8, 5), stoneMat);
+          pole.position.y = 1.9;
+          prop.add(pole);
+          const skull = new THREE.Mesh(new THREE.DodecahedronGeometry(0.65, 0), boneMat);
+          skull.position.y = 4.0;
+          prop.add(skull);
+          addCircleCollider(px, pz, 0.9, 'planet');
+        } else {
+          const pit = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.8, 0.5, 7), stoneMat);
+          pit.position.y = 0.25;
+          prop.add(pit);
+          const blaze = new THREE.Mesh(new THREE.ConeGeometry(0.95, 1.8, 5), glowMat);
+          blaze.position.y = 1.2;
+          prop.add(blaze);
+          addCircleCollider(px, pz, 1.8, 'planet');
+        }
+      } else if (planet.dominantRace === 'dwarf') {
+        // Dwarf: Sturdy square stone houses, glowing forge furnaces, & geometric bronze ornaments
+        const roll = themeRng();
+        if (roll < 0.55) {
+          const house = new THREE.Mesh(new THREE.BoxGeometry(3.8, 3.2, 3.8), stoneMat);
+          house.position.y = 1.6;
+          house.castShadow = true;
+          prop.add(house);
+          const trim = new THREE.Mesh(new THREE.BoxGeometry(4.1, 0.5, 4.1), metalMat);
+          trim.position.y = 3.35;
+          prop.add(trim);
+          addBoxCollider(px, pz, 4.0, 4.0, 'planet');
+        } else {
+          const furnace = new THREE.Mesh(new THREE.BoxGeometry(2.4, 2.8, 2.4), metalMat);
+          furnace.position.y = 1.4;
+          furnace.castShadow = true;
+          prop.add(furnace);
+          const hearth = new THREE.Mesh(new THREE.OctahedronGeometry(0.65, 0), glowMat);
+          hearth.position.set(0, 1.2, 1.25);
+          prop.add(hearth);
+          addBoxCollider(px, pz, 2.6, 2.6, 'planet');
+        }
+      } else if (planet.dominantRace === 'vampir') {
+        // Vampir: Dark gothic pointed towers, stone pillars, & red torches
+        const roll = themeRng();
+        if (roll < 0.5) {
+          const base = new THREE.Mesh(new THREE.BoxGeometry(2.6, 5.2, 2.6), rustMat);
+          base.position.y = 2.6;
+          base.castShadow = true;
+          prop.add(base);
+          const spire = new THREE.Mesh(new THREE.ConeGeometry(1.9, 4.2, 4), stoneMat);
+          spire.position.y = 7.2;
+          spire.rotation.y = Math.PI / 4;
+          prop.add(spire);
+          addBoxCollider(px, pz, 2.8, 2.8, 'planet');
+        } else {
+          const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.75, 4.5, 6), stoneMat);
+          pillar.position.y = 2.25;
+          pillar.castShadow = true;
+          prop.add(pillar);
+          const redFlame = new THREE.Mesh(new THREE.OctahedronGeometry(0.45, 0), glowMat);
+          redFlame.position.y = 4.9;
+          prop.add(redFlame);
+          addCircleCollider(px, pz, 1.0, 'planet');
+        }
+      } else if (planet.dominantRace === 'beastkin' || planet.dominantRace === 'reptilian') {
+        // Beastkin / Reptilian: Leaf/bone/stone layered huts & guardian statues
+        const roll = themeRng();
+        if (roll < 0.55) {
+          const hut = new THREE.Mesh(new THREE.ConeGeometry(2.5, 3.0, 6), accentMat);
+          hut.position.y = 1.5;
+          hut.castShadow = true;
+          prop.add(hut);
+          const rib = new THREE.Mesh(new THREE.TorusGeometry(1.9, 0.16, 4, 7, Math.PI), boneMat);
+          rib.position.y = 0.3;
+          prop.add(rib);
+          addCircleCollider(px, pz, 2.5, 'planet');
+        } else {
+          const plinth = new THREE.Mesh(new THREE.BoxGeometry(1.8, 1.2, 1.8), stoneMat);
+          plinth.position.y = 0.6;
+          prop.add(plinth);
+          const statue = new THREE.Mesh(new THREE.ConeGeometry(0.75, 3.2, 5), boneMat);
+          statue.position.y = 2.8;
+          statue.castShadow = true;
+          prop.add(statue);
+          addBoxCollider(px, pz, 2.0, 2.0, 'planet');
         }
       } else if (civ === 'tribal') {
         const roll = themeRng();
@@ -1815,12 +1940,24 @@ function createEcosystem(
       e.damage = Math.round(e.baseDamage * tierMultiplier);
     }
 
-    // Configure Planet Leader & Guards
+    // Configure Planet Leader & Guards (race-adapted for civilized planets)
     const alreadyOwned =
       typeof planetStatus === 'string' &&
       (planetStatus.startsWith('Dikuasai') || planetStatus.startsWith('Sekutu'));
 
     const isWild = planet.civilization === 'wild';
+
+    // Swap leader mesh to match dominantRace on civilized planets, or Alpha Boss on wild planets
+    scene.remove(planetLeader.group);
+    const leaderVisual =
+      !isWild && planet.dominantRace
+        ? buildRaceHumanoidMesh(planet.dominantRace, 1.55)
+        : createAlphaBossMesh();
+    if (isWild) leaderVisual.group.scale.setScalar(0.85);
+    scene.add(leaderVisual.group);
+    planetLeader.group = leaderVisual.group;
+    planetLeader.flashMaterials = leaderVisual.flashMaterials;
+
     planetLeader.leaderName = isWild
       ? `Apex Alpha ${planet.name}`
       : planet.civilization === 'tribal'
@@ -1847,6 +1984,13 @@ function createEcosystem(
 
     for (let i = 0; i < leaderGuards.length; i++) {
       const g = leaderGuards[i];
+      if (!isWild && planet.dominantRace) {
+        scene.remove(g.group);
+        const gVisual = buildRaceHumanoidMesh(planet.dominantRace, 1.05);
+        scene.add(gVisual.group);
+        g.group = gVisual.group;
+        g.flashMaterials = gVisual.flashMaterials;
+      }
       g.active = !isWild && !alreadyOwned;
       g.group.visible = g.active;
       g.hp = Math.round(g.baseMaxHp * tierMultiplier);
