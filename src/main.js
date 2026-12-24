@@ -1010,8 +1010,8 @@ function updatePlayer(delta) {
     player.group.position.z = nextZ;
   }
 
-  // Push-out solid collision against rocks, flora, and buildings
-  world.resolveCollision(player.group.position, 0.85);
+  // Height-aware 3D collision & support surface lookup
+  const groundY = world.resolveCollision(player.group.position, 0.85, 1.6);
 
   if (jumpQueued && isGrounded && jumpCooldownTimer <= 0) {
     verticalVelocity = JUMP_VELOCITY + player.stats.jumpBonus;
@@ -1025,11 +1025,12 @@ function updatePlayer(delta) {
   verticalVelocity -= GRAVITY * planet.gravity * fallFactor * delta;
   player.group.position.y += verticalVelocity * delta;
 
-  const groundY = getTerrainHeight(player.group.position.x, player.group.position.z);
   if (player.group.position.y <= groundY) {
     player.group.position.y = groundY;
     verticalVelocity = 0;
     isGrounded = true;
+  } else {
+    isGrounded = false;
   }
 
   player.group.visible =

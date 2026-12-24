@@ -294,11 +294,13 @@ export function createWorld(scene) {
   // Centralized Collider Registry (circle & box/AABB)
   const worldColliders = [];
 
-  function addCircleCollider(x, z, radius, scope = 'static') {
-    worldColliders.push({ type: 'circle', x, z, radius, scope });
+  function addCircleCollider(x, z, radius, scope = 'static', height = 3.5) {
+    const topY = getTerrainHeight(x, z) + height;
+    worldColliders.push({ type: 'circle', x, z, radius, scope, height, topY });
   }
 
-  function addBoxCollider(x, z, width, depth, scope = 'static') {
+  function addBoxCollider(x, z, width, depth, scope = 'static', height = 4.0) {
+    const topY = getTerrainHeight(x, z) + height;
     worldColliders.push({
       type: 'box',
       x,
@@ -306,6 +308,8 @@ export function createWorld(scene) {
       halfW: width * 0.5,
       halfD: depth * 0.5,
       scope,
+      height,
+      topY,
     });
   }
 
@@ -337,7 +341,10 @@ export function createWorld(scene) {
     return false;
   }
 
-  function resolveCollision(pos, entityRadius = 0.85) {
+  function resolveCollision(pos, entityRadius = 0.85, _entityHeight = 1.6) {
+    const STEP_TOLERANCE = 0.35;
+    let supportY = getTerrainHeight(pos.x, pos.z);
+
     for (let i = 0; i < worldColliders.length; i++) {
       const c = worldColliders[i];
       if (c.type === 'circle') {
@@ -346,7 +353,9 @@ export function createWorld(scene) {
         const minDist = c.radius + entityRadius;
         const distSq = dx * dx + dz * dz;
         if (distSq < minDist * minDist) {
-          if (distSq > 0.00001) {
+          if (pos.y >= c.topY - STEP_TOLERANCE) {
+            if (c.topY > supportY) supportY = c.topY;
+          } else if (distSq > 0.00001) {
             const dist = Math.sqrt(distSq);
             const push = (minDist - dist) / dist;
             pos.x += dx * push;
@@ -367,26 +376,35 @@ export function createWorld(scene) {
         const dz = pos.z - closestZ;
         const distSq = dx * dx + dz * dz;
 
-        if (distSq > 0.00001 && distSq < entityRadius * entityRadius) {
-          const dist = Math.sqrt(distSq);
-          const push = (entityRadius - dist) / dist;
-          pos.x += dx * push;
-          pos.z += dz * push;
-        } else if (distSq <= 0.00001) {
-          // Inside AABB: push out to nearest edge
-          const penLeft = Math.abs(pos.x - minX);
-          const penRight = Math.abs(maxX - pos.x);
-          const penTop = Math.abs(pos.z - minZ);
-          const penBottom = Math.abs(maxZ - pos.z);
-          const minPen = Math.min(penLeft, penRight, penTop, penBottom);
+        const overlaps =
+          distSq < entityRadius * entityRadius ||
+          (pos.x >= minX && pos.x <= maxX && pos.z >= minZ && pos.z <= maxZ);
 
-          if (minPen === penLeft) pos.x = minX - entityRadius;
-          else if (minPen === penRight) pos.x = maxX + entityRadius;
-          else if (minPen === penTop) pos.z = minZ - entityRadius;
-          else pos.z = maxZ + entityRadius;
+        if (overlaps) {
+          if (pos.y >= c.topY - STEP_TOLERANCE) {
+            if (c.topY > supportY) supportY = c.topY;
+          } else if (distSq > 0.00001) {
+            const dist = Math.sqrt(distSq);
+            const push = (entityRadius - dist) / dist;
+            pos.x += dx * push;
+            pos.z += dz * push;
+          } else {
+            const penLeft = Math.abs(pos.x - minX);
+            const penRight = Math.abs(maxX - pos.x);
+            const penTop = Math.abs(pos.z - minZ);
+            const penBottom = Math.abs(maxZ - pos.z);
+            const minPen = Math.min(penLeft, penRight, penTop, penBottom);
+
+            if (minPen === penLeft) pos.x = minX - entityRadius;
+            else if (minPen === penRight) pos.x = maxX + entityRadius;
+            else if (minPen === penTop) pos.z = minZ - entityRadius;
+            else pos.z = maxZ + entityRadius;
+          }
         }
       }
     }
+
+    return Math.max(supportY, getTerrainHeight(pos.x, pos.z));
   }
 
   // Shared materials for low-poly rocks & biopunk flora
@@ -437,7 +455,7 @@ export function createWorld(scene) {
     cluster.position.set(x, y - 0.15, z);
     cluster.rotation.y = rng() * Math.PI * 2;
     scene.add(cluster);
-    addCircleCollider(x, z, 1.5, 'static');
+    addCircleCollider(x, z, 1.5, 'static', 1.6);
   }
 
   for (let i = 0; i < 95; i++) {
@@ -455,7 +473,7 @@ export function createWorld(scene) {
     flora.position.set(x, y - 0.08, z);
     flora.rotation.y = rng() * Math.PI * 2;
     scene.add(flora);
-    addCircleCollider(x, z, 0.75, 'static');
+    addCircleCollider(x, z, 0.75, 'static', 2.6);
 
     swayProps.push({
       mesh: flora,
@@ -704,7 +722,7 @@ export function createWorld(scene) {
             slab.scale.set(1.3, 0.5, 1.1);
             prop.add(slab);
           }
-          addCircleCollider(px, pz, 3.6, 'planet');
+          addCircleCollider(px, pz, 3.6, 'planet', 1.1);
         } else if (roll < 0.7) {
           for (let r = 0; r < 3; r++) {
             const rib = new THREE.Mesh(new THREE.TorusGeometry(2.1, 0.22, 5, 8, Math.PI), boneMat);
@@ -712,7 +730,7 @@ export function createWorld(scene) {
             rib.castShadow = true;
             prop.add(rib);
           }
-          addCircleCollider(px, pz, 2.2, 'planet');
+          addCircleCollider(px, pz, 2.2, 'planet', 2.2);
         } else {
           const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.65, 3.6, 6), stoneMat);
           stem.position.y = 1.8;
@@ -720,7 +738,7 @@ export function createWorld(scene) {
           const cap = new THREE.Mesh(new THREE.ConeGeometry(2.2, 1.6, 7), glowMat);
           cap.position.y = 4.0;
           prop.add(cap);
-          addCircleCollider(px, pz, 1.1, 'planet');
+          addCircleCollider(px, pz, 1.1, 'planet', 4.2);
         }
         planetThemeGroup.add(prop);
       }
@@ -740,7 +758,7 @@ export function createWorld(scene) {
         fireLight.position.y = 2.4;
         fireGroup.add(fireLight);
         planetThemeGroup.add(fireGroup);
-        addCircleCollider(village.x, village.z, 2.0, 'planet');
+        addCircleCollider(village.x, village.z, 2.0, 'planet', 1.5);
 
         const hutCount = 5;
         for (let h = 0; h < hutCount; h++) {
@@ -828,7 +846,7 @@ export function createWorld(scene) {
         const trim = new THREE.Mesh(new THREE.BoxGeometry(5.9, 0.45, 5.9), glowMat);
         trim.position.set(tx, ty + h - 0.8, tz);
         planetThemeGroup.add(trim);
-        addBoxCollider(tx, tz, 5.8, 5.8, 'planet');
+        addBoxCollider(tx, tz, 5.8, 5.8, 'planet', h);
       }
 
       // 2 Energy Domes
@@ -859,7 +877,7 @@ export function createWorld(scene) {
         craft.position.set(hx, hy + 0.7, hz);
         craft.rotation.y = ry;
         planetThemeGroup.add(craft);
-        addBoxCollider(hx, hz, 3.6, 4.8, 'planet');
+        addBoxCollider(hx, hz, 3.6, 4.8, 'planet', 1.6);
       }
 
       // 3 Moving Futuristic Hovercrafts gliding along avenues
@@ -2679,9 +2697,9 @@ function createEcosystem(
           }
         }
 
-        resolveCollision(apos, 0.75);
+        const squadGroundY = resolveCollision(apos, 0.75, 1.4);
         apos.y =
-          getTerrainHeight(apos.x, apos.z) +
+          squadGroundY +
           Math.abs(Math.sin(elapsed * 7 + ally.phase)) * 0.08;
       }
 
@@ -2962,12 +2980,16 @@ function createEcosystem(
           pos.z *= clampScale;
         }
 
-        resolveCollision(pos, enemy.hitRadius ? enemy.hitRadius * 0.6 : 0.85);
+        const enemyGroundY = resolveCollision(
+          pos,
+          enemy.hitRadius ? enemy.hitRadius * 0.6 : 0.85,
+          1.5
+        );
 
         const hoverOffset =
           enemy.kind === 'planet_leader' && enemy.hoverTimer > 0 ? 3.0 : 0;
         pos.y =
-          getTerrainHeight(pos.x, pos.z) +
+          enemyGroundY +
           hoverOffset +
           Math.abs(Math.sin(elapsed * (enemy.kind === 'predator' ? 11 : 6) + enemy.animPhase)) *
             (enemy.kind === 'predator' ? 0.14 : 0.05);
