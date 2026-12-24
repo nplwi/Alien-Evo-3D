@@ -801,6 +801,16 @@ canvas {
   background-color: #a8c454;
 }
 
+.active-traits-list {
+  margin-top: 7px;
+  padding-top: 6px;
+  border-top: 1px solid #493b2c;
+  font-size: 10px;
+  font-weight: 700;
+  color: #a8c454;
+  line-height: 1.35;
+}
+
 .interact-prompt {
   position: fixed;
   bottom: 64px;

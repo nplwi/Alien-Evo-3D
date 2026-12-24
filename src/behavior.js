@@ -17,9 +17,9 @@ const DEFAULT_VECTORS = {
 };
 
 /**
- * Evaluates Behavior Vectors to determine the player's emergent dynamic title.
+ * Evaluates Behavior Vectors to determine the player's emergent life path & dynamic title.
  * @param {Record<string, number>} v
- * @returns {{ title: string, cls: string }}
+ * @returns {{ title: string, pathKey: string, skillName: string, skillCooldown: number, cls: string }}
  */
 export function computeDynamicTitle(v) {
   const {
@@ -31,44 +31,75 @@ export function computeDynamicTitle(v) {
     notoriety = 0,
   } = v;
 
-  if (notoriety >= 15 && aggression >= 25) {
-    return { title: 'BAJAK LAUT GALAKSI', cls: 'is-outlaw' };
-  }
   if (notoriety >= 15) {
-    return { title: 'OUTLAW / BURONAN', cls: 'is-outlaw' };
+    return {
+      title: 'BAJAK LAUT / PENJARAH',
+      pathKey: 'outlaw',
+      skillName: 'PLASMA RAID',
+      skillCooldown: 4.0,
+      cls: 'is-outlaw',
+    };
   }
 
-  const maxScore = Math.max(aggression, leadership, commerce, diplomacy, exploration);
+  const social = Math.max(commerce, diplomacy);
+  const maxScore = Math.max(aggression, leadership, social, exploration);
   if (maxScore < 10) {
-    return { title: 'PENGEMBARA', cls: '' };
+    return {
+      title: 'PENGEMBARA',
+      pathKey: 'wanderer',
+      skillName: 'PULSE SURGE',
+      skillCooldown: 5.0,
+      cls: '',
+    };
   }
 
-  if (leadership >= 18 && aggression >= 24) {
-    return { title: 'PANGLIMA PERANG', cls: 'is-hunter' };
-  }
-  if (leadership >= 18 && commerce >= 16) {
-    return { title: 'PEMIMPIN KOLONI', cls: 'is-protector' };
-  }
-  if (commerce >= 18 && diplomacy >= 12) {
-    return { title: 'BARON DAGANG', cls: 'is-protector' };
-  }
-  if (exploration >= maxScore && exploration >= 16) {
-    return { title: 'KOLEKTOR / ILMUWAN', cls: 'is-explorer' };
-  }
-  if (diplomacy >= maxScore && diplomacy >= 14) {
-    return { title: 'DIPLOMAT KOSMIK', cls: 'is-protector' };
-  }
   if (leadership >= maxScore && leadership >= 14) {
-    return { title: 'KOMANDAN KAWANAN', cls: 'is-protector' };
-  }
-  if (commerce >= maxScore && commerce >= 12) {
-    return { title: 'SAUDAGAR SPORA', cls: 'is-protector' };
-  }
-  if (aggression >= maxScore && aggression >= 15) {
-    return { title: 'PEMBURU LIAR', cls: 'is-hunter' };
+    return {
+      title: 'PEMIMPIN / PANGLIMA',
+      pathKey: 'commander',
+      skillName: 'SUMMON BROOD',
+      skillCooldown: 8.0,
+      cls: 'is-protector',
+    };
   }
 
-  return { title: 'PENGEMBARA', cls: '' };
+  if (exploration >= maxScore && exploration >= 14) {
+    return {
+      title: 'PENJELAJAH / KOLEKTOR',
+      pathKey: 'explorer',
+      skillName: 'PLASMA BEAM',
+      skillCooldown: 4.0,
+      cls: 'is-explorer',
+    };
+  }
+
+  if (social >= maxScore && social >= 12) {
+    return {
+      title: 'PEDAGANG / DIPLOMAT',
+      pathKey: 'diplomat',
+      skillName: 'BIO-AURA HEAL',
+      skillCooldown: 7.0,
+      cls: 'is-protector',
+    };
+  }
+
+  if (aggression >= maxScore && aggression >= 15) {
+    return {
+      title: 'PEMBURU / PREDATOR',
+      pathKey: 'predator',
+      skillName: 'POUNCE / BITE',
+      skillCooldown: 4.5,
+      cls: 'is-hunter',
+    };
+  }
+
+  return {
+    title: 'PENGEMBARA',
+    pathKey: 'wanderer',
+    skillName: 'PULSE SURGE',
+    skillCooldown: 5.0,
+    cls: '',
+  };
 }
 
 /**

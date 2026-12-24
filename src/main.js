@@ -2,7 +2,7 @@ import './style.css';
 import * as THREE from 'three';
 import { createWorld, getTerrainHeight } from './world.js';
 import { GALAXY_PLANETS } from './galaxy.js';
-import { createPlayer, lerpAngle, EVOLUTION_PATHS } from './creature.js';
+import { createPlayer, lerpAngle } from './creature.js';
 import { createBehaviorSystem, VECTOR_LABELS } from './behavior.js';
 import {
   createEvolutionUI,
@@ -63,9 +63,9 @@ const hpValueEl = document.getElementById('hp-value');
 const hpFillEl = document.getElementById('hp-fill');
 const hpTrackEl = document.querySelector('.hp-track');
 const modeBadgeEl = document.getElementById('mode-badge');
-const evoTitleBadgeEl = document.getElementById('evo-title-badge');
 const lifePathBadgeEl = document.getElementById('lifepath-badge');
 const behaviorBarsEl = document.getElementById('behavior-bars');
+const activeTraitsEl = document.getElementById('active-traits-list');
 const biomeBadgeEl = document.getElementById('biome-badge');
 const squadBadgeEl = document.getElementById('squad-badge');
 const interactPromptEl = document.getElementById('interact-prompt');
@@ -112,9 +112,11 @@ const playerState = {
 };
 
 function isWarpGateUnlocked() {
+  const splicedCount = Object.values(player.splicedGenes).filter(Boolean).length;
   return (
-    Boolean(player.evolutionPath) &&
-    (playerState.biomassCores >= 1 || playerState.dna.predator >= 8)
+    splicedCount >= 2 ||
+    playerState.biomassCores >= 1 ||
+    playerState.dna.predator >= 6
   );
 }
 
@@ -158,8 +160,6 @@ function writeSave() {
       biomassCores: playerState.biomassCores,
       planetStatuses: { ...playerState.planetStatuses },
       dna: { ...playerState.dna },
-      mutations: { ...player.mutationLevels },
-      evolutionPath: player.evolutionPath,
       reputation: { ...playerState.reputation },
       behaviorVectors: { ...behavior.vectors },
       dynamicTitle: behavior.computeDynamicTitle().title,
@@ -212,11 +212,20 @@ function updateHud() {
     evoTitleBadgeEl.className = 'evo-title-badge';
     if (path) evoTitleBadgeEl.classList.add(`is-${path.id}`);
   }
+  const life = behavior.computeDynamicTitle();
   if (lifePathBadgeEl) {
-    const life = behavior.computeDynamicTitle();
     lifePathBadgeEl.textContent = life.title;
     lifePathBadgeEl.className = 'lifepath-badge';
     if (life.cls) lifePathBadgeEl.classList.add(life.cls);
+  }
+  if (activeTraitsEl) {
+    const activeTraits = Object.values(player.splicedGenes)
+      .filter(Boolean)
+      .map((g) => g.traitName);
+    activeTraitsEl.textContent =
+      activeTraits.length > 0
+        ? `Trait Aktif: ${activeTraits.join(' · ')}`
+        : 'Trait Aktif: Belum ada gen terpasang';
   }
   if (behaviorBarsEl) {
     behaviorBarsEl.innerHTML = '';
@@ -247,10 +256,8 @@ function updateHud() {
     squadBadgeEl.textContent = `${sq.count} PENGIKUT (PWR ${sq.totalPower})`;
   }
   if (skillPanelEl && skillNameEl) {
-    skillPanelEl.hidden = !path;
-    if (path) {
-      skillNameEl.textContent = `[F] ${path.skillName}`;
-    }
+    skillPanelEl.hidden = false;
+    skillNameEl.textContent = `[F] ${life.skillName}`;
   }
 }
 
@@ -293,8 +300,8 @@ function updateRadar() {
 }
 
 function updateSkillHud() {
-  const path = player.evolutionPath ? EVOLUTION_PATHS[player.evolutionPath] : null;
-  if (!path || !skillStatusEl || !skillFillEl) return;
+  const life = behavior.computeDynamicTitle();
+  if (!skillStatusEl || !skillFillEl) return;
 
   if (skillCooldownTimer <= 0) {
     skillStatusEl.textContent = 'SIAP';
@@ -303,7 +310,7 @@ function updateSkillHud() {
   } else {
     skillStatusEl.textContent = `${skillCooldownTimer.toFixed(1)}s`;
     skillStatusEl.classList.add('is-cooldown');
-    const ratio = Math.max(0, Math.min(1, 1 - skillCooldownTimer / path.skillCooldown));
+    const ratio = Math.max(0, Math.min(1, 1 - skillCooldownTimer / life.skillCooldown));
     skillFillEl.style.width = `${ratio * 100}%`;
   }
 }
@@ -563,13 +570,9 @@ function startNewRun(mode) {
   behavior.setVectors({});
 
   world.applyPlanet(0, null);
-  for (const key of Object.keys(player.mutationLevels)) {
-    player.applyMutation(key, 0);
-  }
   for (const slot of Object.keys(player.splicedGenes)) {
     player.applyGeneSplice(slot, null);
   }
-  player.applyEvolutionPath(null);
   skillCooldownTimer = 0;
 
   playerState.maxHp = BASE_MAX_HP;
@@ -621,15 +624,10 @@ function continueSavedRun() {
   const startPlanet = GALAXY_PLANETS[playerState.biomeIndex % GALAXY_PLANETS.length];
   const startStatus = playerState.planetStatuses[startPlanet.id] || startPlanet.defaultStatus;
   world.applyPlanet(playerState.biomeIndex, startStatus);
-  for (const key of Object.keys(player.mutationLevels)) {
-    const lv = Number(saved.mutations[key]) || 0;
-    player.applyMutation(key, lv);
-  }
   const savedSplices = saved.splicedGenes || {};
   for (const slot of Object.keys(player.splicedGenes)) {
     player.applyGeneSplice(slot, savedSplices[slot] || null);
   }
-  player.applyEvolutionPath(saved.evolutionPath || null);
   skillCooldownTimer = 0;
 
   playerState.maxHp = BASE_MAX_HP + player.stats.maxHpBonus + playerState.signatureBonuses.maxHp;
@@ -914,23 +912,23 @@ function updatePlayer(delta) {
   }
   dashQueued = false;
 
-  // Trigger [F] Active Skill for Stage 2 Evolution Path
-  if (skillQueued && player.evolutionPath && skillCooldownTimer <= 0) {
-    const path = EVOLUTION_PATHS[player.evolutionPath];
-    skillCooldownTimer = path.skillCooldown;
+  // Trigger [F] Emergent Active Skill based on current Behavior Life Path
+  if (skillQueued && skillCooldownTimer <= 0) {
+    const life = behavior.computeDynamicTitle();
+    skillCooldownTimer = life.skillCooldown;
     const forward = new THREE.Vector3(Math.sin(facingAngle), 0, Math.cos(facingAngle)).normalize();
 
-    if (player.evolutionPath === 'apex') {
+    if (life.pathKey === 'predator') {
       pounceTimer = 0.28;
       invulnTimer = Math.max(invulnTimer, 0.36);
       pounceDir.copy(hasInput ? moveDir : forward);
       notifications.push('POUNCE / BITE!', 'chitin');
-    } else if (player.evolutionPath === 'biohive') {
+    } else if (life.pathKey === 'commander') {
       world.summonBrood(player.group.position, 3, 14);
-      addBehavior('leadership', 5);
+      addBehavior('leadership', 4);
       updateHud();
       notifications.push('3 BROOD DIPANGGIL!', 'basic');
-    } else if (player.evolutionPath === 'cyber') {
+    } else if (life.pathKey === 'explorer' || life.pathKey === 'outlaw') {
       const beamDamage = 48 + player.stats.attackBonus;
       const hits = world.triggerPlasmaBeam(
         player.group.position,
@@ -938,7 +936,21 @@ function updatePlayer(delta) {
         beamDamage,
         handleCollectDna
       );
-      notifications.push(hits > 0 ? `PLASMA BEAM (${hits} KENA)!` : 'PLASMA BEAM!', 'basic');
+      notifications.push(
+        hits > 0 ? `${life.skillName} (${hits} KENA)!` : `${life.skillName}!`,
+        'basic'
+      );
+    } else if (life.pathKey === 'diplomat') {
+      const healAmt = 35;
+      playerState.hp = Math.min(playerState.maxHp, playerState.hp + healAmt);
+      updateHud();
+      notifications.push(`BIO-AURA HEAL (+${healAmt} HP)!`, 'basic');
+    } else {
+      // Wanderer default: Pulse Surge (short lunge + minor plasma wave)
+      pounceTimer = 0.22;
+      invulnTimer = Math.max(invulnTimer, 0.3);
+      pounceDir.copy(hasInput ? moveDir : forward);
+      notifications.push('PULSE SURGE!', 'basic');
     }
   }
   skillQueued = false;
@@ -1047,9 +1059,6 @@ function handleDiscoverSpecies(species) {
   }
 
   addBehavior('aggression', 3);
-  if (player.evolutionPath === 'biohive') {
-    addBehavior('leadership', 2);
-  }
 
   if (prevCount === 0) {
     addBehavior('exploration', 8);

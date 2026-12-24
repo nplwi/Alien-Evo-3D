@@ -54,16 +54,12 @@
           <div id="hp-fill" class="hp-fill"></div>
         </div>
         <div class="evo-title-row">
-          <span class="evo-title-label">BENTUK:</span>
-          <span id="evo-title-badge" class="evo-title-badge">LARVA ORGANIK</span>
-        </div>
-        <div class="evo-title-row">
-          <span class="evo-title-label">REPUTASI:</span>
+          <span class="evo-title-label">JALUR / GELAR:</span>
           <span id="lifepath-badge" class="lifepath-badge">PENGEMBARA</span>
         </div>
         <div class="evo-title-row">
           <span class="evo-title-label">PLANET:</span>
-          <span id="biome-badge" class="evo-title-badge">Planet Senja Okre</span>
+          <span id="biome-badge" class="evo-title-badge">Veridia Purba</span>
         </div>
         <div class="evo-title-row">
           <span class="evo-title-label">SQUAD:</span>
@@ -71,9 +67,9 @@
         </div>
       </div>
 
-      <div id="skill-panel" class="hud-panel hud-skill" hidden>
+      <div id="skill-panel" class="hud-panel hud-skill">
         <div class="hud-header">
-          <span id="skill-name" class="hud-label">[F] SKILL</span>
+          <span id="skill-name" class="hud-label">[F] PULSE SURGE</span>
           <span id="skill-status" class="skill-status">SIAP</span>
         </div>
         <div class="skill-track">
@@ -107,8 +103,9 @@
       </button>
 
       <div id="behavior-panel" class="hud-panel hud-behavior">
-        <div class="behavior-title">VEKTOR PERILAKU</div>
+        <div class="behavior-title">VEKTOR PERILAKU &amp; TRAIT AKTIF</div>
         <div id="behavior-bars" class="behavior-bars"></div>
+        <div id="active-traits-list" class="active-traits-list">Trait: Belum ada gen terpasang</div>
       </div>
     </aside>
 
@@ -161,25 +158,16 @@
       </div>
     </section>
 
-    <!-- Cocoon / Evolution Modal -->
+    <!-- Cocoon / Gene Splicing Modal -->
     <section id="cocoon-modal" class="cocoon-modal" role="dialog" aria-modal="true" aria-labelledby="cocoon-title" hidden>
       <div class="cocoon-dialog">
         <header class="cocoon-header">
           <div>
-            <p class="cocoon-kicker">METAMORFOSIS ORGANIK // PAUSE</p>
-            <h2 id="cocoon-title" class="cocoon-title">KOKON EVOLUSI</h2>
+            <p class="cocoon-kicker">REKAYASA HIBRIDA // PAUSE</p>
+            <h2 id="cocoon-title" class="cocoon-title">KOKON GENE SPLICING</h2>
           </div>
           <button id="btn-cocoon-close" class="cocoon-close" type="button">TUTUP [E]</button>
         </header>
-
-        <div class="cocoon-tabs" role="tablist">
-          <button id="tab-stage1" class="cocoon-tab is-active" type="button" role="tab" aria-selected="true">
-            TAHAP 1: GENE SPLICING
-          </button>
-          <button id="tab-stage2" class="cocoon-tab" type="button" role="tab" aria-selected="false">
-            TAHAP 2: METAMORFOSIS
-          </button>
-        </div>
 
         <div id="cocoon-stage2-note" class="cocoon-stage2-note" hidden></div>
         <div id="cocoon-feedback" class="cocoon-feedback" aria-live="polite"></div>

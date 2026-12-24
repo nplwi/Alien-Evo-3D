@@ -14,46 +14,6 @@ const CREATURE_PALETTE = {
   chitinRidge: 0x5c3a1d,
   tailFin: 0x6f8f22,
   biolumNode: 0xb5cc47,
-  apexGlow: 0xe84a27,
-  apexEmissive: 0xb8290e,
-  hiveCrown: 0x9bb83c,
-  hiveTentacle: 0x42572e,
-  cyberMetal: 0x5c6670,
-  cyberTrim: 0xd99b43,
-  cyberCore: 0x76c7c0,
-};
-
-export const EVOLUTION_PATHS = {
-  apex: {
-    id: 'apex',
-    name: 'Jalur Apex Predator',
-    title: 'APEX PREDATOR',
-    subtitle: 'Pemburu Liar',
-    skillName: 'POUNCE / BITE',
-    skillCooldown: 4.5,
-    desc: 'Tubuh membesar, taring & cakar kristal merah-oranye, ekor berduri. Skill [F]: Terjang cepat dengan lifesteal HP.',
-    cost: { basic: 6, chitin: 4, predator: 6 },
-  },
-  biohive: {
-    id: 'biohive',
-    name: 'Jalur Bio-Hive',
-    title: 'BIO-HIVE OVERMIND',
-    subtitle: 'Pemimpin / Parasitik',
-    skillName: 'SUMMON BROOD',
-    skillCooldown: 8.0,
-    desc: 'Menumbuhkan mahkota spora & tentakel punggung. Skill [F]: Memanggil 3 alien kecil yang ikut berburu.',
-    cost: { basic: 8, chitin: 4, predator: 4 },
-  },
-  cyber: {
-    id: 'cyber',
-    name: 'Jalur Sibernetika / Kosmik',
-    title: 'CYBER-CORSAIR',
-    subtitle: 'Penjelajah & Bajak Laut',
-    skillName: 'PLASMA BEAM',
-    skillCooldown: 4.0,
-    desc: 'Armor logam, thruster punggung, dan mata sensor. Skill [F]: Tembakan Plasma Beam jarak jauh.',
-    cost: { basic: 6, chitin: 6, predator: 4 },
-  },
 };
 
 export const MUTATION_DEFS = {
@@ -939,12 +899,8 @@ export function createPlayer() {
     stats,
     mutationLevels,
     splicedGenes,
-    get evolutionPath() {
-      return currentEvolutionPath;
-    },
     applyMutation,
     applyGeneSplice,
-    applyEvolutionPath,
     update(elapsed, delta, { speedRatio, isGrounded, verticalVelocity }) {
       if (speedRatio > 0.02 && isGrounded) {
         walkCycle += delta * (7.5 + speedRatio * 5.5);

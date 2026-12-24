@@ -1,32 +1,21 @@
-import { MUTATION_DEFS, EVOLUTION_PATHS, getMutationCost } from './creature.js';
 import { GALAXY_PLANETS, CIV_LABELS } from './galaxy.js';
 import { generatePlanetSpecies, GENE_SLOTS } from './speciesGenerator.js';
 
 const SPLICE_BIOMASS_COST = 2;
 
 /**
- * Creates and manages the Cocoon / Evolution modal UI (Stage 1 & Stage 2 branching).
+ * Creates and manages the Cocoon / Gene Splicing modal UI (5 hybrid anatomy slots).
  */
 export function createEvolutionUI({ player, playerState, baseMaxHp, onHudUpdate, onSave }) {
   const modal = document.getElementById('cocoon-modal');
   const grid = document.getElementById('cocoon-grid');
   const feedbackEl = document.getElementById('cocoon-feedback');
-  const stage2NoteEl = document.getElementById('cocoon-stage2-note');
-  const tabStage1 = document.getElementById('tab-stage1');
-  const tabStage2 = document.getElementById('tab-stage2');
+  const noteEl = document.getElementById('cocoon-stage2-note');
   const openBtn = document.getElementById('btn-cocoon');
   const closeBtn = document.getElementById('btn-cocoon-close');
 
   let open = false;
-  let activeTab = 'stage1';
   let feedbackTimeout = null;
-
-  function isStage2Unlocked() {
-    const splicedCount = Object.values(player.splicedGenes || {}).filter(Boolean).length;
-    const levels = Object.values(player.mutationLevels);
-    const total = levels.reduce((sum, lv) => sum + lv, 0);
-    return splicedCount >= 3 || total >= 12 || levels.some((lv) => lv >= 4);
-  }
 
   function showFeedback(text) {
     if (!feedbackEl) return;
@@ -36,67 +25,6 @@ export function createEvolutionUI({ player, playerState, baseMaxHp, onHudUpdate,
     feedbackTimeout = setTimeout(() => {
       feedbackEl.classList.remove('is-visible');
     }, 1800);
-  }
-
-  function canAfford(cost) {
-    return (
-      playerState.dna.basic >= cost.basic &&
-      playerState.dna.chitin >= cost.chitin &&
-      playerState.dna.predator >= cost.predator
-    );
-  }
-
-  function formatCostBadges(cost) {
-    const parts = [];
-    if (cost.basic > 0) parts.push(`<span class="cost-chip dna-basic">${cost.basic} DASAR</span>`);
-    if (cost.chitin > 0) parts.push(`<span class="cost-chip dna-chitin">${cost.chitin} KITIN</span>`);
-    if (cost.predator > 0) {
-      parts.push(`<span class="cost-chip dna-predator">${cost.predator} PREDATOR</span>`);
-    }
-    return parts.join('');
-  }
-
-  function handleUpgrade(type) {
-    const def = MUTATION_DEFS[type];
-    const currentLv = player.mutationLevels[type] || 0;
-    if (!def || currentLv >= def.maxLevel) return;
-
-    const nextLv = currentLv + 1;
-    const cost = getMutationCost(type, nextLv);
-    if (!canAfford(cost)) return;
-
-    playerState.dna.basic -= cost.basic;
-    playerState.dna.chitin -= cost.chitin;
-    playerState.dna.predator -= cost.predator;
-
-    player.applyMutation(type, nextLv);
-
-    const prevMaxHp = playerState.maxHp;
-    playerState.maxHp = baseMaxHp + player.stats.maxHpBonus;
-    if (playerState.maxHp > prevMaxHp) {
-      playerState.hp = Math.min(playerState.maxHp, playerState.hp + (playerState.maxHp - prevMaxHp));
-    }
-
-    onHudUpdate();
-    if (onSave) onSave();
-    refresh(type);
-    showFeedback(`MUTASI BERHASIL: ${def.name.toUpperCase()} LV ${nextLv}`);
-  }
-
-  function handleChoosePath(pathId) {
-    const path = EVOLUTION_PATHS[pathId];
-    if (!path || player.evolutionPath || !isStage2Unlocked()) return;
-    if (!canAfford(path.cost)) return;
-
-    playerState.dna.basic -= path.cost.basic;
-    playerState.dna.chitin -= path.cost.chitin;
-    playerState.dna.predator -= path.cost.predator;
-
-    player.applyEvolutionPath(pathId);
-    onHudUpdate();
-    if (onSave) onSave();
-    refresh(pathId);
-    showFeedback(`METAMORFOSIS SEMPURNA: ${path.title}!`);
   }
 
   function handleSplice(slotId, gene) {
@@ -130,175 +58,85 @@ export function createEvolutionUI({ player, playerState, baseMaxHp, onHudUpdate,
     if (!grid) return;
     grid.innerHTML = '';
 
-    const unlocked = isStage2Unlocked();
-    if (tabStage1 && tabStage2) {
-      tabStage1.classList.toggle('is-active', activeTab === 'stage1');
-      tabStage1.setAttribute('aria-selected', String(activeTab === 'stage1'));
-      tabStage2.classList.toggle('is-active', activeTab === 'stage2');
-      tabStage2.classList.toggle('is-unlocked', unlocked && !player.evolutionPath);
-      tabStage2.setAttribute('aria-selected', String(activeTab === 'stage2'));
-      tabStage2.textContent = unlocked
-        ? 'TAHAP 2: METAMORFOSIS (TERBUKA)'
-        : 'TAHAP 2: METAMORFOSIS (TERKUNCI)';
+    const bankList = Object.values(playerState.geneBank || {});
+    if (noteEl) {
+      noteEl.hidden = false;
+      noteEl.textContent = `GENE BANK: ${bankList.length} GEN SPESIES TERKUMPUL · BIAYA PASANG: ${SPLICE_BIOMASS_COST} DNA DASAR (BIOMASSA). Gabungkan gen dari spesies berbeda ke 5 slot anatomi.`;
     }
 
-    if (activeTab === 'stage1') {
-      const bankList = Object.values(playerState.geneBank || {});
-      if (stage2NoteEl) {
-        stage2NoteEl.hidden = false;
-        stage2NoteEl.textContent = `GENE BANK: ${bankList.length} GEN SPESIES TERKUMPUL · BIAYA PASANG: ${SPLICE_BIOMASS_COST} DNA DASAR (BIOMASSA). Pasang minimal 3 slot untuk membuka Tahap 2.`;
-      }
-
-      for (const slot of GENE_SLOTS) {
-        const currentGene = player.splicedGenes[slot.id];
-        const matchingGenes = bankList.filter((g) => g.partType === slot.id);
-
-        const card = document.createElement('div');
-        card.className = 'evo-card';
-        if (currentGene) card.classList.add('is-chosen');
-        if (justUpgradedId === slot.id) card.classList.add('is-upgraded');
-
-        card.innerHTML = `
-          <div class="evo-card-top">
-            <span class="evo-slot">${slot.label.toUpperCase()}</span>
-            <span class="evo-level">${currentGene ? currentGene.archetype.toUpperCase() : 'BAWAAN ASLI'}</span>
-          </div>
-          <h3 class="evo-name">${currentGene ? currentGene.speciesName : 'Anatomi Asli'}</h3>
-          <p class="evo-effect">
-            ${
-              currentGene
-                ? `Trait: <strong>${currentGene.traitName}</strong> — ${currentGene.traitDesc}`
-                : 'Belum ada gen hibrida terpasang pada slot ini.'
-            }
-          </p>
-        `;
-
-        if (matchingGenes.length > 0) {
-          const select = document.createElement('select');
-          select.className = 'cocoon-close';
-          select.style.width = '100%';
-          select.style.marginBottom = '6px';
-
-          for (const g of matchingGenes) {
-            const opt = document.createElement('option');
-            opt.value = g.speciesId;
-            opt.textContent = `${g.speciesName} (${g.archetype} · ${g.traitName})`;
-            if (currentGene && currentGene.speciesId === g.speciesId) {
-              opt.selected = true;
-            }
-            select.appendChild(opt);
-          }
-          card.appendChild(select);
-
-          const btn = document.createElement('button');
-          btn.type = 'button';
-          btn.className = 'evo-btn';
-          const canSplice = playerState.dna.basic >= SPLICE_BIOMASS_COST;
-          btn.textContent = canSplice
-            ? `PASANG GEN (${SPLICE_BIOMASS_COST} DASAR)`
-            : `BUTUH ${SPLICE_BIOMASS_COST} DNA DASAR`;
-          btn.disabled = !canSplice;
-          btn.addEventListener('click', () => {
-            const chosen = matchingGenes.find((g) => g.speciesId === select.value);
-            if (chosen) handleSplice(slot.id, chosen);
-          });
-          card.appendChild(btn);
-        } else {
-          const hint = document.createElement('p');
-          hint.className = 'evo-effect';
-          hint.textContent = 'Serap spesies liar dengan gen slot ini untuk membuka.';
-          card.appendChild(hint);
-        }
-
-        if (currentGene) {
-          const resetBtn = document.createElement('button');
-          resetBtn.type = 'button';
-          resetBtn.className = 'cocoon-close';
-          resetBtn.style.marginTop = '4px';
-          resetBtn.textContent = 'LEPAS GEN (KEMBALI ASLI)';
-          resetBtn.addEventListener('click', () => handleSplice(slot.id, null));
-          card.appendChild(resetBtn);
-        }
-
-        grid.appendChild(card);
-      }
-      return;
-    }
-
-    // Stage 2: Branching Evolution Paths
-    if (stage2NoteEl) {
-      stage2NoteEl.hidden = false;
-      if (player.evolutionPath) {
-        const activePath = EVOLUTION_PATHS[player.evolutionPath];
-        stage2NoteEl.textContent = `JALUR TERPILIH: ${activePath.title} — Gunakan tombol [F] di arena untuk mengaktifkan ${activePath.skillName}.`;
-      } else if (!unlocked) {
-        const total = Object.values(player.mutationLevels).reduce((a, b) => a + b, 0);
-        stage2NoteEl.textContent = `TERKUNCI: Tingkatkan total level mutasi dasar hingga 12 (saat ini ${total}/12) atau salah satu mutasi ke Lv 4/4 untuk membuka Metamorfosis Tahap 2.`;
-      } else {
-        stage2NoteEl.textContent =
-          'METAMORFOSIS TERBUKA: Pilih 1 dari 3 jalur evolusi puncak. Pilihan ini permanen untuk perjalanan ini.';
-      }
-    }
-
-    for (const path of Object.values(EVOLUTION_PATHS)) {
-      const isChosen = player.evolutionPath === path.id;
-      const lockedByOther = Boolean(player.evolutionPath) && !isChosen;
-      const affordable = unlocked && !player.evolutionPath && canAfford(path.cost);
+    for (const slot of GENE_SLOTS) {
+      const currentGene = player.splicedGenes[slot.id];
+      const matchingGenes = bankList.filter((g) => g.partType === slot.id);
 
       const card = document.createElement('div');
       card.className = 'evo-card';
-      if (isChosen) card.classList.add('is-chosen');
-      if (justUpgradedId === path.id) card.classList.add('is-upgraded');
+      if (currentGene) card.classList.add('is-chosen');
+      if (justUpgradedId === slot.id) card.classList.add('is-upgraded');
 
       card.innerHTML = `
         <div class="evo-card-top">
-          <span class="evo-slot">${path.subtitle.toUpperCase()}</span>
-          <span class="evo-level">SKILL [F]: ${path.skillName}</span>
+          <span class="evo-slot">${slot.label.toUpperCase()}</span>
+          <span class="evo-level">${currentGene ? currentGene.archetype.toUpperCase() : 'BAWAAN ASLI'}</span>
         </div>
-        <h3 class="evo-name">${path.name}</h3>
-        <p class="evo-effect">${path.desc}</p>
-        <div class="evo-cost">
-          ${isChosen ? '<span class="cost-chip">JALUR AKTIF</span>' : formatCostBadges(path.cost)}
-        </div>
+        <h3 class="evo-name">${currentGene ? currentGene.speciesName : 'Anatomi Asli'}</h3>
+        <p class="evo-effect">
+          ${
+            currentGene
+              ? `Trait: <strong>${currentGene.traitName}</strong> — ${currentGene.traitDesc}`
+              : 'Belum ada gen hibrida terpasang pada slot ini.'
+          }
+        </p>
       `;
 
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'evo-btn';
-      if (isChosen) {
-        btn.textContent = 'JALUR TERPILIH';
-        btn.disabled = true;
-      } else if (lockedByOther) {
-        btn.textContent = 'TERKUNCI (JALUR LAIN)';
-        btn.disabled = true;
-      } else if (!unlocked) {
-        btn.textContent = 'SYARAT BELUM TERPENUHI';
-        btn.disabled = true;
-      } else if (!affordable) {
-        btn.textContent = 'DNA KURANG';
-        btn.disabled = true;
-      } else {
-        btn.textContent = `PILIH ${path.title}`;
-        btn.disabled = false;
-      }
-      btn.addEventListener('click', () => handleChoosePath(path.id));
+      if (matchingGenes.length > 0) {
+        const select = document.createElement('select');
+        select.className = 'cocoon-close';
+        select.style.width = '100%';
+        select.style.marginBottom = '6px';
 
-      card.appendChild(btn);
+        for (const g of matchingGenes) {
+          const opt = document.createElement('option');
+          opt.value = g.speciesId;
+          opt.textContent = `${g.speciesName} (${g.archetype} · ${g.traitName})`;
+          if (currentGene && currentGene.speciesId === g.speciesId) {
+            opt.selected = true;
+          }
+          select.appendChild(opt);
+        }
+        card.appendChild(select);
+
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'evo-btn';
+        const canSplice = playerState.dna.basic >= SPLICE_BIOMASS_COST;
+        btn.textContent = canSplice
+          ? `PASANG GEN (${SPLICE_BIOMASS_COST} DASAR)`
+          : `BUTUH ${SPLICE_BIOMASS_COST} DNA DASAR`;
+        btn.disabled = !canSplice;
+        btn.addEventListener('click', () => {
+          const chosen = matchingGenes.find((g) => g.speciesId === select.value);
+          if (chosen) handleSplice(slot.id, chosen);
+        });
+        card.appendChild(btn);
+      } else {
+        const hint = document.createElement('p');
+        hint.className = 'evo-effect';
+        hint.textContent = 'Serap spesies liar dengan gen slot ini untuk membuka.';
+        card.appendChild(hint);
+      }
+
+      if (currentGene) {
+        const resetBtn = document.createElement('button');
+        resetBtn.type = 'button';
+        resetBtn.className = 'cocoon-close';
+        resetBtn.style.marginTop = '4px';
+        resetBtn.textContent = 'LEPAS GEN (KEMBALI ASLI)';
+        resetBtn.addEventListener('click', () => handleSplice(slot.id, null));
+        card.appendChild(resetBtn);
+      }
+
       grid.appendChild(card);
     }
-  }
-
-  if (tabStage1) {
-    tabStage1.addEventListener('click', () => {
-      activeTab = 'stage1';
-      refresh();
-    });
-  }
-  if (tabStage2) {
-    tabStage2.addEventListener('click', () => {
-      activeTab = 'stage2';
-      refresh();
-    });
   }
 
   function setOpen(nextOpen) {
@@ -398,13 +236,10 @@ export function createGameMenuUI({
 
     if (continueBtn && continueMeta) {
       if (savedData) {
-        const totalMut = Object.values(savedData.mutations || {}).reduce((a, b) => a + b, 0);
+        const spliceCount = Object.values(savedData.splicedGenes || {}).filter(Boolean).length;
         const modeLabel = savedData.mode === 'hardcore' ? 'HARDCORE' : 'NORMAL';
-        const pathLabel =
-          savedData.evolutionPath && EVOLUTION_PATHS[savedData.evolutionPath]
-            ? ` · ${EVOLUTION_PATHS[savedData.evolutionPath].title}`
-            : '';
-        continueMeta.textContent = `${modeLabel}${pathLabel} · Mutasi Lv ${totalMut} · DNA (${savedData.dna.basic}/${savedData.dna.chitin}/${savedData.dna.predator})`;
+        const titleLabel = savedData.dynamicTitle ? ` · ${savedData.dynamicTitle}` : '';
+        continueMeta.textContent = `${modeLabel}${titleLabel} · Gen Hibrida ${spliceCount}/5 · DNA (${savedData.dna.basic}/${savedData.dna.chitin}/${savedData.dna.predator})`;
         continueBtn.hidden = false;
         if (resetSaveBtn) resetSaveBtn.hidden = false;
       } else {
