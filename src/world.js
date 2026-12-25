@@ -169,10 +169,20 @@ function createTerrain(rng) {
  */
 function createRockCluster(rng, materials) {
   const group = new THREE.Group();
-  const count = 1 + Math.floor(rng() * 3);
 
+  // Broad basal stone slab
+  const baseMat = materials[0];
+  const baseSlab = new THREE.Mesh(new THREE.DodecahedronGeometry(1.35, 0), baseMat);
+  baseSlab.scale.set(1.3, 0.35, 1.15);
+  baseSlab.position.y = 0.25;
+  baseSlab.castShadow = true;
+  baseSlab.receiveShadow = true;
+  group.add(baseSlab);
+
+  // 2-3 layered fractured outcrops
+  const count = 2 + Math.floor(rng() * 2);
   for (let i = 0; i < count; i++) {
-    const radius = 0.65 + rng() * 1.4;
+    const radius = 0.65 + rng() * 1.1;
     const geo =
       rng() > 0.45
         ? new THREE.DodecahedronGeometry(radius, 0)
@@ -180,52 +190,76 @@ function createRockCluster(rng, materials) {
     const mat = materials[Math.floor(rng() * materials.length)];
     const rock = new THREE.Mesh(geo, mat);
 
-    rock.scale.set(
-      0.8 + rng() * 0.7,
-      0.55 + rng() * 0.85,
-      0.8 + rng() * 0.7
-    );
+    rock.scale.set(0.75 + rng() * 0.55, 0.7 + rng() * 0.85, 0.75 + rng() * 0.55);
     rock.position.set(
-      (rng() - 0.5) * 1.8,
-      radius * rock.scale.y * 0.4,
-      (rng() - 0.5) * 1.8
+      (rng() - 0.5) * 1.4,
+      0.35 + radius * rock.scale.y * 0.45,
+      (rng() - 0.5) * 1.4
     );
-    rock.rotation.set(rng() * 0.4, rng() * Math.PI * 2, rng() * 0.4);
+    rock.rotation.set(rng() * 0.45, rng() * Math.PI * 2, rng() * 0.45);
     rock.castShadow = true;
     rock.receiveShadow = true;
     group.add(rock);
+  }
+
+  // Small pebble fragments around base
+  for (let p = 0; p < 3; p++) {
+    const peb = new THREE.Mesh(new THREE.DodecahedronGeometry(0.24 + rng() * 0.16, 0), materials[1]);
+    const pa = (p / 3) * Math.PI * 2 + rng();
+    peb.position.set(Math.cos(pa) * 1.35, 0.15, Math.sin(pa) * 1.35);
+    peb.scale.set(1.2, 0.6, 1.0);
+    group.add(peb);
   }
 
   return group;
 }
 
 /**
- * Creates a biopunk spore pod / alien fungus with subtle organic glow.
- * @param {() => number} rng
- * @param {THREE.Material} stalkMat
- * @param {THREE.Material} capMat
- * @returns {THREE.Group}
+ * Creates a multi-tiered biopunk spore fungus with roots, jointed stalk, and layered cap.
  */
 function createSporeFlora(rng, stalkMat, capMat) {
   const group = new THREE.Group();
-  const height = 1.4 + rng() * 2.1;
-  const stalkGeo = new THREE.CylinderGeometry(0.12, 0.28, height, 6);
-  const stalk = new THREE.Mesh(stalkGeo, stalkMat);
-  stalk.position.y = height * 0.5;
-  stalk.rotation.z = (rng() - 0.5) * 0.18;
-  stalk.castShadow = true;
-  stalk.receiveShadow = true;
-  group.add(stalk);
+  const height = 1.6 + rng() * 2.0;
 
-  const capRadius = 0.6 + rng() * 0.75;
-  const capGeo = new THREE.ConeGeometry(capRadius, capRadius * 0.75, 7);
-  const cap = new THREE.Mesh(capGeo, capMat);
-  cap.position.set(
-    -Math.sin(stalk.rotation.z) * height * 0.45,
-    height,
-    0
+  // Exposed surface roots
+  for (let r = 0; r < 3; r++) {
+    const ra = (r / 3) * Math.PI * 2;
+    const root = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.65, 5), stalkMat);
+    root.position.set(Math.cos(ra) * 0.25, 0.18, Math.sin(ra) * 0.25);
+    root.rotation.z = -Math.cos(ra) * 0.85;
+    root.rotation.x = Math.sin(ra) * 0.85;
+    group.add(root);
+  }
+
+  // Segmented / jointed stalk
+  const tilt = (rng() - 0.5) * 0.16;
+  const segH = height * 0.52;
+  const lowerStalk = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.26, segH, 8), stalkMat);
+  lowerStalk.position.y = segH * 0.5;
+  lowerStalk.rotation.z = tilt * 0.6;
+  lowerStalk.castShadow = true;
+  group.add(lowerStalk);
+
+  const upperStalk = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.16, segH, 8), stalkMat);
+  upperStalk.position.set(-Math.sin(tilt * 0.6) * segH * 0.4, segH * 1.4, 0);
+  upperStalk.rotation.z = tilt * 1.2;
+  upperStalk.castShadow = true;
+  group.add(upperStalk);
+
+  // Layered mushroom cap (gill rim + main cap + crown nodule)
+  const capRadius = 0.65 + rng() * 0.7;
+  const capX = -Math.sin(tilt) * height * 0.5;
+  const gill = new THREE.Mesh(
+    new THREE.CylinderGeometry(capRadius * 0.85, capRadius * 0.95, 0.16, 10),
+    stalkMat
   );
-  cap.rotation.z = stalk.rotation.z * 1.1;
+  gill.position.set(capX, height - 0.05, 0);
+  gill.rotation.z = tilt;
+  group.add(gill);
+
+  const cap = new THREE.Mesh(new THREE.ConeGeometry(capRadius, capRadius * 0.72, 10), capMat);
+  cap.position.set(capX, height + capRadius * 0.28, 0);
+  cap.rotation.z = tilt;
   cap.castShadow = true;
   cap.receiveShadow = true;
   group.add(cap);
@@ -234,29 +268,31 @@ function createSporeFlora(rng, stalkMat, capMat) {
 }
 
 /**
- * Creates a cluster of organic coral-like alien spires.
- * @param {() => number} rng
- * @param {THREE.Material} spireMat
- * @returns {THREE.Group}
+ * Creates a branching organic alien spire cluster with basal roots.
  */
 function createTendrilSpire(rng, spireMat) {
   const group = new THREE.Group();
   const count = 2 + Math.floor(rng() * 3);
 
   for (let i = 0; i < count; i++) {
-    const height = 1.2 + rng() * 2.4;
-    const radius = 0.18 + rng() * 0.24;
-    const geo = new THREE.ConeGeometry(radius, height, 5);
-    const spire = new THREE.Mesh(geo, spireMat);
-    spire.position.set(
-      (rng() - 0.5) * 0.7,
-      height * 0.45,
-      (rng() - 0.5) * 0.7
-    );
+    const height = 1.4 + rng() * 2.2;
+    const radius = 0.2 + rng() * 0.22;
+    const spire = new THREE.Mesh(new THREE.ConeGeometry(radius, height, 7), spireMat);
+    const sx = (rng() - 0.5) * 0.65;
+    const sz = (rng() - 0.5) * 0.65;
+    spire.position.set(sx, height * 0.46, sz);
     spire.rotation.set((rng() - 0.5) * 0.35, rng() * Math.PI, (rng() - 0.5) * 0.35);
     spire.castShadow = true;
     spire.receiveShadow = true;
     group.add(spire);
+
+    // Secondary offshoot branch
+    if (i === 0) {
+      const branch = new THREE.Mesh(new THREE.ConeGeometry(radius * 0.55, height * 0.5, 6), spireMat);
+      branch.position.set(sx + 0.22, height * 0.55, sz);
+      branch.rotation.z = -0.55;
+      group.add(branch);
+    }
   }
 
   return group;
@@ -497,6 +533,47 @@ export function createWorld(scene) {
     });
   }
 
+  // Ground surface micro-details (InstancedMesh pebbles & short moss tufts = 2 draw calls)
+  {
+    const dummy = new THREE.Object3D();
+    const pebbleInst = new THREE.InstancedMesh(
+      new THREE.DodecahedronGeometry(0.28, 0),
+      rockMaterials[0],
+      140
+    );
+    for (let i = 0; i < 140; i++) {
+      const a = rng() * Math.PI * 2;
+      const d = 8 + rng() * 215;
+      const px = Math.cos(a) * d;
+      const pz = Math.sin(a) * d;
+      dummy.position.set(px, getTerrainHeight(px, pz) + 0.08, pz);
+      dummy.scale.set(0.8 + rng(), 0.45 + rng() * 0.4, 0.8 + rng());
+      dummy.rotation.set(0, rng() * Math.PI, 0);
+      dummy.updateMatrix();
+      pebbleInst.setMatrixAt(i, dummy.matrix);
+    }
+    pebbleInst.receiveShadow = true;
+    scene.add(pebbleInst);
+
+    const mossInst = new THREE.InstancedMesh(
+      new THREE.ConeGeometry(0.22, 0.48, 5),
+      stalkMat,
+      160
+    );
+    for (let i = 0; i < 160; i++) {
+      const a = rng() * Math.PI * 2;
+      const d = 6 + rng() * 215;
+      const mx = Math.cos(a) * d;
+      const mz = Math.sin(a) * d;
+      dummy.position.set(mx, getTerrainHeight(mx, mz) + 0.2, mz);
+      dummy.scale.set(0.8 + rng() * 0.7, 0.7 + rng() * 0.8, 0.8 + rng() * 0.7);
+      dummy.rotation.set((rng() - 0.5) * 0.2, rng() * Math.PI, (rng() - 0.5) * 0.2);
+      dummy.updateMatrix();
+      mossInst.setMatrixAt(i, dummy.matrix);
+    }
+    scene.add(mossInst);
+  }
+
   // Ecosystem: 3 DNA sources, 2 Outposts (Merchant & Raider), & Alpha Mini-Boss
   const ecosystem = createEcosystem(scene, rng, {
     resolveCollision,
@@ -686,7 +763,13 @@ export function createWorld(scene) {
         const trim = new THREE.Mesh(new THREE.BoxGeometry(4.1, 0.5, 4.1), metalMat);
         trim.position.y = 3.35;
         b.add(trim);
-        addBoxCollider(px, pz, 4.0, 4.0, 'planet');
+        const grate = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.9, 0.15), metalMat);
+        grate.position.set(0, 1.8, 1.94);
+        b.add(grate);
+        const vent = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 1.2, 6), rustMat);
+        vent.position.set(1.1, 4.0, -0.8);
+        b.add(vent);
+        addBoxCollider(px, pz, 4.0, 4.0, 'planet', 3.6);
       } else if (raceId === 'vampir') {
         const base = new THREE.Mesh(new THREE.BoxGeometry(2.6, 5.2, 2.6), rustMat);
         base.position.y = 2.6;
@@ -696,16 +779,27 @@ export function createWorld(scene) {
         spire.position.y = 7.2;
         spire.rotation.y = Math.PI / 4;
         b.add(spire);
-        addBoxCollider(px, pz, 2.8, 2.8, 'planet');
+        const slit = new THREE.Mesh(new THREE.BoxGeometry(0.45, 1.6, 0.15), glowMat);
+        slit.position.set(0, 3.2, 1.32);
+        b.add(slit);
+        addBoxCollider(px, pz, 2.8, 2.8, 'planet', 6.5);
       } else {
-        const hut = new THREE.Mesh(new THREE.ConeGeometry(2.5, 3.0, 6), accentMat);
+        const hut = new THREE.Mesh(new THREE.ConeGeometry(2.5, 3.0, 7), accentMat);
         hut.position.y = 1.5;
         hut.castShadow = true;
         b.add(hut);
-        const rib = new THREE.Mesh(new THREE.TorusGeometry(1.9, 0.16, 4, 7, Math.PI), boneMat);
-        rib.position.y = 0.3;
-        b.add(rib);
-        addCircleCollider(px, pz, 2.5, 'planet');
+        // Wooden pole frame & binding rope ring
+        for (let p = 0; p < 3; p++) {
+          const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 3.8, 5), boneMat);
+          pole.position.y = 1.9;
+          pole.rotation.z = (p - 1) * 0.24;
+          b.add(pole);
+        }
+        const rope = new THREE.Mesh(new THREE.TorusGeometry(1.5, 0.08, 4, 10), boneMat);
+        rope.rotation.x = Math.PI / 2;
+        rope.position.y = 1.4;
+        b.add(rope);
+        addCircleCollider(px, pz, 2.5, 'planet', 3.0);
       }
 
       planetThemeGroup.add(b);
@@ -713,17 +807,26 @@ export function createWorld(scene) {
 
     function createHovercraftMesh() {
       const craft = new THREE.Group();
-      const hull = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.9, 4.6), metalMat);
+      const hull = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.85, 4.8), metalMat);
       hull.castShadow = true;
       craft.add(hull);
-      const canopy = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.65, 2.2), glowMat);
-      canopy.position.set(0, 0.65, 0.2);
+      const nose = new THREE.Mesh(new THREE.ConeGeometry(1.15, 1.4, 4), metalMat);
+      nose.rotation.x = Math.PI / 2;
+      nose.rotation.y = Math.PI / 4;
+      nose.position.set(0, 0, 2.9);
+      craft.add(nose);
+      const canopy = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.6, 2.2), glowMat);
+      canopy.position.set(0, 0.62, 0.3);
       craft.add(canopy);
       for (const side of [-1, 1]) {
-        const pod = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.45, 2.8, 6), metalMat);
+        const pod = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.44, 3.0, 8), metalMat);
         pod.rotation.x = Math.PI / 2;
-        pod.position.set(side * 1.45, -0.1, -0.3);
+        pod.position.set(side * 1.48, -0.08, -0.3);
         craft.add(pod);
+        const thruster = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.18, 0.4, 8), glowMat);
+        thruster.rotation.x = Math.PI / 2;
+        thruster.position.set(side * 1.48, -0.08, -1.9);
+        craft.add(thruster);
       }
       return craft;
     }
@@ -772,16 +875,23 @@ export function createWorld(scene) {
         planetThemeGroup.add(prop);
       }
     } else if (civ === 'tribal') {
-      // 3 Small Tribal Villages with central lit bonfire & 5 surrounding race-adapted huts
+      // 3 Small Tribal Villages with stone-ringed bonfires, crossed logs, footpaths & huts
       for (const village of TRIBAL_VILLAGES) {
         const vy = getTerrainHeight(village.x, village.z);
         const fireGroup = new THREE.Group();
         fireGroup.position.set(village.x, vy, village.z);
-        const pit = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 2.0, 0.45, 7), stoneMat);
+        const pit = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 2.0, 0.45, 8), stoneMat);
         pit.position.y = 0.22;
         fireGroup.add(pit);
-        const flame = new THREE.Mesh(new THREE.ConeGeometry(0.95, 2.1, 5), glowMat);
-        flame.position.y = 1.3;
+        for (const rot of [-0.6, 0.6]) {
+          const log = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 2.2, 6), accentMat);
+          log.rotation.z = Math.PI / 2;
+          log.rotation.y = rot;
+          log.position.y = 0.52;
+          fireGroup.add(log);
+        }
+        const flame = new THREE.Mesh(new THREE.ConeGeometry(0.95, 2.1, 6), glowMat);
+        flame.position.y = 1.35;
         fireGroup.add(flame);
         const fireLight = new THREE.PointLight(pal.capGlow, 2.4, 24, 1.5);
         fireLight.position.y = 2.4;
@@ -794,6 +904,15 @@ export function createWorld(scene) {
           const a = (h / hutCount) * Math.PI * 2 + 0.3;
           const hx = village.x + Math.cos(a) * 12.5;
           const hz = village.z + Math.sin(a) * 12.5;
+          // Dirt footpath strip toward central bonfire
+          const path = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.08, 8.5), stoneMat);
+          path.position.set(
+            village.x + Math.cos(a) * 6.2,
+            vy + 0.05,
+            village.z + Math.sin(a) * 6.2
+          );
+          path.rotation.y = -a + Math.PI / 2;
+          planetThemeGroup.add(path);
           placeRaceStructure(planet.dominantRace, hx, hz, -a + Math.PI / 2);
         }
       }
@@ -875,6 +994,15 @@ export function createWorld(scene) {
         const trim = new THREE.Mesh(new THREE.BoxGeometry(5.9, 0.45, 5.9), glowMat);
         trim.position.set(tx, ty + h - 0.8, tz);
         planetThemeGroup.add(trim);
+        // Cooling fins / balconies + rooftop antenna
+        for (let f = 1; f <= 3; f++) {
+          const fin = new THREE.Mesh(new THREE.BoxGeometry(6.3, 0.22, 6.3), metalMat);
+          fin.position.set(tx, ty + (h * f) / 4, tz);
+          planetThemeGroup.add(fin);
+        }
+        const ant = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.14, 3.6, 5), metalMat);
+        ant.position.set(tx, ty + h + 1.8, tz);
+        planetThemeGroup.add(ant);
         addBoxCollider(tx, tz, 5.8, 5.8, 'planet', h);
       }
 

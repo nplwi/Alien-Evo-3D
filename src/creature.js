@@ -104,45 +104,51 @@ export function createPlayer() {
   tailGroup.position.set(0, 0.02, -0.78);
   bodyGroup.add(tailGroup);
 
-  // Shared low-poly materials with procedural organic scale bumpMap
+  // Shared organic materials (smooth shading for organic skin & glossy eyes)
   const { bumpMap: scaleBump } = getOrganicScaleTextures(2, 2);
   const skinMat = new THREE.MeshStandardMaterial({
     color: CREATURE_PALETTE.skin,
     bumpMap: scaleBump,
     bumpScale: 0.08,
-    roughness: 0.72,
+    roughness: 0.68,
     metalness: 0.06,
-    flatShading: true,
+    flatShading: false,
   });
 
   const bellyMat = new THREE.MeshStandardMaterial({
     color: CREATURE_PALETTE.belly,
-    roughness: 0.85,
-    flatShading: true,
+    roughness: 0.78,
+    flatShading: false,
   });
 
   const crestMat = new THREE.MeshStandardMaterial({
     color: CREATURE_PALETTE.crest,
-    roughness: 0.8,
+    roughness: 0.75,
     flatShading: true,
   });
 
-  const eyeMat = new THREE.MeshStandardMaterial({
+  const eyeMat = new THREE.MeshPhysicalMaterial({
     color: CREATURE_PALETTE.eye,
     emissive: CREATURE_PALETTE.eyeGlow,
     emissiveIntensity: 0.45,
-    roughness: 0.35,
-    flatShading: true,
+    roughness: 0.08,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.05,
+  });
+
+  const pupilMat = new THREE.MeshStandardMaterial({
+    color: 0x110c09,
+    roughness: 0.15,
   });
 
   const clawMat = new THREE.MeshStandardMaterial({
     color: CREATURE_PALETTE.claw,
-    roughness: 0.9,
+    roughness: 0.85,
     flatShading: true,
   });
 
-  // Torso (capsule rotated along Z axis)
-  const torsoGeo = new THREE.CapsuleGeometry(0.52, 0.65, 4, 7);
+  // Smooth high-detail Torso (capsule rotated along Z axis)
+  const torsoGeo = new THREE.CapsuleGeometry(0.52, 0.65, 8, 16);
   torsoGeo.rotateX(Math.PI / 2);
   const torso = new THREE.Mesh(torsoGeo, skinMat);
   torso.scale.set(1.05, 0.88, 1.0);
@@ -151,7 +157,7 @@ export function createPlayer() {
   bodyGroup.add(torso);
 
   // Organic underbelly plate
-  const bellyGeo = new THREE.SphereGeometry(0.44, 7, 5);
+  const bellyGeo = new THREE.SphereGeometry(0.44, 14, 10);
   const belly = new THREE.Mesh(bellyGeo, bellyMat);
   belly.scale.set(0.92, 0.55, 1.35);
   belly.position.set(0, -0.22, 0.02);
@@ -161,7 +167,7 @@ export function createPlayer() {
 
   // Small dorsal ridge nubs on backGroup (base look before evolutions)
   for (let i = 0; i < 3; i++) {
-    const nubGeo = new THREE.ConeGeometry(0.12 - i * 0.02, 0.22 - i * 0.03, 5);
+    const nubGeo = new THREE.ConeGeometry(0.12 - i * 0.02, 0.22 - i * 0.03, 6);
     const nub = new THREE.Mesh(nubGeo, crestMat);
     nub.position.set(0, 0.04, 0.22 - i * 0.26);
     nub.rotation.x = -0.25;
@@ -169,34 +175,54 @@ export function createPlayer() {
     backGroup.add(nub);
   }
 
-  // Head
-  const headGeo = new THREE.DodecahedronGeometry(0.42, 0);
+  // Smooth organic Head + brow ridges + lower jaw
+  const headGeo = new THREE.SphereGeometry(0.42, 14, 12);
   const head = new THREE.Mesh(headGeo, skinMat);
-  head.scale.set(1.05, 0.88, 1.18);
+  head.scale.set(1.05, 0.86, 1.18);
   head.castShadow = true;
   head.receiveShadow = true;
   headGroup.add(head);
 
-  // Snout / jaw
-  const snoutGeo = new THREE.ConeGeometry(0.24, 0.4, 6);
+  // Snout / jaw + curved fangs
+  const snoutGeo = new THREE.ConeGeometry(0.24, 0.4, 10);
   snoutGeo.rotateX(Math.PI / 2);
   const snout = new THREE.Mesh(snoutGeo, bellyMat);
   snout.position.set(0, -0.08, 0.42);
   snout.castShadow = true;
   headGroup.add(snout);
 
-  // Eyes
-  const eyeGeo = new THREE.IcosahedronGeometry(0.095, 0);
+  for (const side of [-1, 1]) {
+    const brow = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.05, 0.14), crestMat);
+    brow.position.set(side * 0.22, 0.23, 0.29);
+    brow.rotation.z = side * -0.18;
+    headGroup.add(brow);
+
+    const fang = new THREE.Mesh(new THREE.ConeGeometry(0.035, 0.14, 5), clawMat);
+    fang.position.set(side * 0.11, -0.16, 0.5);
+    fang.rotation.x = Math.PI - 0.25;
+    headGroup.add(fang);
+  }
+
+  // Glossy Eyes with Pupils
+  const eyeGeo = new THREE.SphereGeometry(0.095, 10, 8);
+  const pupilGeo = new THREE.SphereGeometry(0.045, 8, 6);
+
   const leftEye = new THREE.Mesh(eyeGeo, eyeMat);
-  leftEye.position.set(-0.24, 0.14, 0.28);
+  leftEye.position.set(-0.23, 0.13, 0.28);
+  const leftPupil = new THREE.Mesh(pupilGeo, pupilMat);
+  leftPupil.position.set(0, 0, 0.07);
+  leftEye.add(leftPupil);
   headGroup.add(leftEye);
 
   const rightEye = new THREE.Mesh(eyeGeo, eyeMat);
-  rightEye.position.set(0.24, 0.14, 0.28);
+  rightEye.position.set(0.23, 0.13, 0.28);
+  const rightPupil = new THREE.Mesh(pupilGeo, pupilMat);
+  rightPupil.position.set(0, 0, 0.07);
+  rightEye.add(rightPupil);
   headGroup.add(rightEye);
 
   // Tail base
-  const tailGeo = new THREE.ConeGeometry(0.24, 0.85, 6);
+  const tailGeo = new THREE.ConeGeometry(0.24, 0.85, 10);
   tailGeo.rotateX(-Math.PI / 2);
   const tail = new THREE.Mesh(tailGeo, skinMat);
   tail.position.set(0, 0.02, -0.36);
@@ -205,9 +231,11 @@ export function createPlayer() {
   tail.receiveShadow = true;
   tailGroup.add(tail);
 
-  // 4 stubby organic legs
-  const legGeo = new THREE.CapsuleGeometry(0.14, 0.34, 3, 6);
-  const footGeo = new THREE.ConeGeometry(0.17, 0.18, 5);
+  // 4 articulated organic legs with hip/knee joints
+  const jointGeo = new THREE.SphereGeometry(0.13, 8, 6);
+  const upperLegGeo = new THREE.CapsuleGeometry(0.12, 0.2, 4, 8);
+  const lowerLegGeo = new THREE.CapsuleGeometry(0.09, 0.2, 4, 8);
+  const footGeo = new THREE.ConeGeometry(0.16, 0.18, 6);
   const legPositions = [
     { x: -0.44, z: 0.42, phase: 0 },
     { x: 0.44, z: 0.42, phase: Math.PI },
@@ -217,16 +245,28 @@ export function createPlayer() {
 
   const legs = legPositions.map(({ x, z, phase }) => {
     const legPivot = new THREE.Group();
-    legPivot.position.set(x, -0.22, z);
+    legPivot.position.set(x, -0.2, z);
 
-    const legMesh = new THREE.Mesh(legGeo, skinMat);
-    legMesh.position.y = -0.22;
-    legMesh.castShadow = true;
-    legMesh.receiveShadow = true;
-    legPivot.add(legMesh);
+    const hipJoint = new THREE.Mesh(jointGeo, crestMat);
+    legPivot.add(hipJoint);
+
+    const upperLeg = new THREE.Mesh(upperLegGeo, skinMat);
+    upperLeg.position.y = -0.15;
+    upperLeg.castShadow = true;
+    legPivot.add(upperLeg);
+
+    const kneeJoint = new THREE.Mesh(jointGeo, crestMat);
+    kneeJoint.scale.setScalar(0.8);
+    kneeJoint.position.set(0, -0.28, 0.03);
+    legPivot.add(kneeJoint);
+
+    const lowerLeg = new THREE.Mesh(lowerLegGeo, skinMat);
+    lowerLeg.position.set(0, -0.38, 0.03);
+    lowerLeg.castShadow = true;
+    legPivot.add(lowerLeg);
 
     const footMesh = new THREE.Mesh(footGeo, clawMat);
-    footMesh.position.set(0, -0.45, 0.04);
+    footMesh.position.set(0, -0.5, 0.06);
     footMesh.castShadow = true;
     legPivot.add(footMesh);
 
@@ -1050,13 +1090,18 @@ export function createPlayer() {
         isGrounded && speedRatio > 0.02
           ? Math.abs(Math.sin(walkCycle)) * 0.13 * speedRatio
           : 0;
-      const idleBreath = Math.sin(elapsed * 2.5) * 0.025;
+      const idleBreath = Math.sin(elapsed * 2.5) * 0.032;
+      const weightShiftX =
+        isGrounded && speedRatio > 0.02
+          ? Math.sin(walkCycle) * 0.055 * speedRatio
+          : 0;
       const pulseScale =
         mutationPulseTimer > 0
           ? Math.sin((mutationPulseTimer / 0.65) * Math.PI) * 0.24
           : 0;
 
       bodyGroup.position.y = 0.85 + walkBounce;
+      bodyGroup.position.x = THREE.MathUtils.lerp(bodyGroup.position.x, weightShiftX, delta * 10);
 
       // Squash & stretch when jumping/falling vs idle breathing
       if (!isGrounded) {
@@ -1070,13 +1115,13 @@ export function createPlayer() {
         bodyGroup.rotation.z = THREE.MathUtils.lerp(bodyGroup.rotation.z, 0, delta * 8);
       } else {
         bodyGroup.scale.set(
-          1 + idleBreath * 0.5 + pulseScale,
-          1 - idleBreath * 0.4 + pulseScale,
-          1 + idleBreath * 0.5 + pulseScale
+          1 + idleBreath * 0.65 + pulseScale,
+          1 - idleBreath * 0.45 + pulseScale,
+          1 + idleBreath * 0.55 + pulseScale
         );
         // Forward lean & gentle waddle while moving
         const targetPitch = 0.14 * speedRatio;
-        const targetRoll = Math.sin(walkCycle) * 0.065 * speedRatio;
+        const targetRoll = Math.sin(walkCycle) * 0.075 * speedRatio;
         bodyGroup.rotation.x = THREE.MathUtils.lerp(bodyGroup.rotation.x, targetPitch, delta * 10);
         bodyGroup.rotation.z = THREE.MathUtils.lerp(bodyGroup.rotation.z, targetRoll, delta * 10);
       }
@@ -1086,10 +1131,11 @@ export function createPlayer() {
         -bodyGroup.rotation.x * 0.5 + Math.sin(elapsed * 1.8) * 0.04;
       headGroup.rotation.y = Math.sin(elapsed * 1.1) * 0.06 * (1 - speedRatio);
 
-      // Tail wag
+      // Rhythmic tail wave
       tailGroup.rotation.y =
-        Math.sin(walkCycle) * 0.22 * speedRatio +
-        Math.sin(elapsed * 2.2) * 0.08 * (1 - speedRatio);
+        Math.sin(walkCycle) * 0.26 * speedRatio +
+        Math.sin(elapsed * 2.2) * 0.09 * (1 - speedRatio);
+      tailGroup.rotation.x = Math.cos(walkCycle * 2) * 0.06 * speedRatio;
 
       // Leg stride animation
       for (let i = 0; i < legs.length; i++) {

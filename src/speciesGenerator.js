@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { getOrganicScaleTextures } from './textures.js';
 
 export const ARCHETYPES = [
   'humanoid',
@@ -275,11 +276,13 @@ export function generatePlanetSpecies(seed, biomePalette, count = 28) {
 }
 
 export function createSpeciesMaterial(color, materialType, accentColor) {
+  const { bumpMap: scaleBump } = getOrganicScaleTextures(2, 2);
   if (materialType === 'slime') {
-    return new THREE.MeshStandardMaterial({
+    return new THREE.MeshPhysicalMaterial({
       color,
-      roughness: 0.15,
-      metalness: 0.08,
+      roughness: 0.1,
+      metalness: 0.05,
+      clearcoat: 1.0,
       transparent: true,
       opacity: 0.88,
       flatShading: false,
@@ -288,25 +291,29 @@ export function createSpeciesMaterial(color, materialType, accentColor) {
   if (materialType === 'cyber') {
     return new THREE.MeshStandardMaterial({
       color,
-      roughness: 0.3,
-      metalness: 0.72,
-      flatShading: true,
+      roughness: 0.28,
+      metalness: 0.74,
+      flatShading: false,
     });
   }
   if (materialType === 'biolum') {
     return new THREE.MeshStandardMaterial({
       color,
+      bumpMap: scaleBump,
+      bumpScale: 0.06,
       emissive: accentColor,
       emissiveIntensity: 0.45,
-      roughness: 0.55,
-      flatShading: true,
+      roughness: 0.5,
+      flatShading: false,
     });
   }
   return new THREE.MeshStandardMaterial({
     color,
-    roughness: 0.88,
+    bumpMap: scaleBump,
+    bumpScale: 0.08,
+    roughness: 0.84,
     metalness: 0.04,
-    flatShading: true,
+    flatShading: false,
   });
 }
 
@@ -502,50 +509,68 @@ export function buildSpeciesMesh(species) {
 export function buildRaceHumanoidMesh(raceId, overallScale = 1.0) {
   const race = HUMANOID_RACES[raceId] || HUMANOID_RACES.elf;
   const group = new THREE.Group();
+  const { bumpMap: scaleBump } = getOrganicScaleTextures(2, 2);
 
   const bodyMat = new THREE.MeshStandardMaterial({
     color: race.primary,
-    metalness: raceId === 'cyborg' ? 0.65 : 0.08,
-    roughness: raceId === 'cyborg' ? 0.32 : 0.8,
-    flatShading: true,
+    bumpMap: raceId === 'reptilian' ? scaleBump : null,
+    bumpScale: 0.07,
+    metalness: raceId === 'cyborg' ? 0.68 : 0.08,
+    roughness: raceId === 'cyborg' ? 0.28 : 0.75,
+    flatShading: false,
   });
   const accentMat = new THREE.MeshStandardMaterial({
     color: race.accent,
-    metalness: raceId === 'dwarf' || raceId === 'cyborg' ? 0.6 : 0.1,
-    roughness: 0.55,
-    flatShading: true,
+    metalness: raceId === 'dwarf' || raceId === 'cyborg' ? 0.65 : 0.12,
+    roughness: 0.48,
+    flatShading: false,
   });
-  const eyeMat = new THREE.MeshStandardMaterial({
+  const eyeMat = new THREE.MeshPhysicalMaterial({
     color: race.eye,
     emissive: race.eye,
-    emissiveIntensity: raceId === 'vampir' || raceId === 'cyborg' ? 0.95 : 0.4,
-    flatShading: true,
+    emissiveIntensity: raceId === 'vampir' || raceId === 'cyborg' ? 0.95 : 0.45,
+    roughness: 0.08,
+    clearcoat: 1.0,
   });
+  const pupilMat = new THREE.MeshStandardMaterial({ color: 0x0e0a08, roughness: 0.2 });
 
-  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.36, 0.62, 4, 6), bodyMat);
+  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.36, 0.62, 6, 12), bodyMat);
   torso.position.y = 1.02;
   torso.castShadow = true;
   group.add(torso);
 
-  const head = new THREE.Mesh(new THREE.DodecahedronGeometry(0.3, 0), bodyMat);
+  // Waist belt / sash
+  const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.37, 0.37, 0.14, 12), accentMat);
+  belt.position.y = 0.72;
+  group.add(belt);
+
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.29, 12, 10), bodyMat);
   head.position.set(0, 1.68, 0.04);
   head.castShadow = true;
   group.add(head);
 
+  const jointGeo = new THREE.SphereGeometry(0.1, 8, 6);
   for (const side of [-1, 1]) {
-    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.62, 0.16), raceId === 'cyborg' ? accentMat : bodyMat);
-    arm.position.set(side * 0.48, 1.02, 0.04);
+    const shoulder = new THREE.Mesh(jointGeo, accentMat);
+    shoulder.position.set(side * 0.44, 1.3, 0.04);
+    group.add(shoulder);
+
+    const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.09, 0.46, 4, 8), raceId === 'cyborg' ? accentMat : bodyMat);
+    arm.position.set(side * 0.48, 0.98, 0.04);
     arm.rotation.z = side * 0.15;
     arm.castShadow = true;
     group.add(arm);
 
-    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.62, 0.18), raceId === 'cyborg' ? accentMat : bodyMat);
+    const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.1, 0.46, 4, 8), raceId === 'cyborg' ? accentMat : bodyMat);
     leg.position.set(side * 0.19, 0.31, 0);
     leg.castShadow = true;
     group.add(leg);
 
-    const eye = new THREE.Mesh(new THREE.IcosahedronGeometry(0.055, 0), eyeMat);
-    eye.position.set(side * 0.11, 1.72, 0.27);
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.055, 8, 6), eyeMat);
+    eye.position.set(side * 0.11, 1.72, 0.25);
+    const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.025, 6, 6), pupilMat);
+    pupil.position.set(0, 0, 0.04);
+    eye.add(pupil);
     group.add(eye);
   }
 
