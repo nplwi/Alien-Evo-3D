@@ -5,6 +5,12 @@ import {
   buildRaceHumanoidMesh,
 } from './speciesGenerator.js';
 import { GALAXY_PLANETS } from './galaxy.js';
+import {
+  getTerrainTextures,
+  getStoneTextures,
+  getWoodBarkTextures,
+  getMetalPanelTextures,
+} from './textures.js';
 
 const PALETTE = {
   atmosphere: 0x3d2b22,
@@ -140,9 +146,12 @@ function createTerrain(rng) {
   geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   geometry.computeVertexNormals();
 
+  const { bumpMap: terrainBump } = getTerrainTextures(24, 24);
   const material = new THREE.MeshStandardMaterial({
     vertexColors: true,
-    roughness: 0.92,
+    bumpMap: terrainBump,
+    bumpScale: 0.35,
+    roughness: 0.9,
     metalness: 0.04,
     flatShading: true,
   });
@@ -408,15 +417,20 @@ export function createWorld(scene) {
   }
 
   // Shared materials for low-poly rocks & biopunk flora
+  const { bumpMap: stoneBump } = getStoneTextures(2, 2);
   const rockMaterials = [
     new THREE.MeshStandardMaterial({
       color: PALETTE.rockDark,
-      roughness: 0.9,
+      bumpMap: stoneBump,
+      bumpScale: 0.25,
+      roughness: 0.88,
       flatShading: true,
     }),
     new THREE.MeshStandardMaterial({
       color: PALETTE.rockWarm,
-      roughness: 0.88,
+      bumpMap: stoneBump,
+      bumpScale: 0.25,
+      roughness: 0.86,
       flatShading: true,
     }),
   ];
@@ -517,20 +531,30 @@ export function createWorld(scene) {
     const civ = planet.civilization;
     const pal = planet.palette;
 
+    const { bumpMap: stoneBumpTex } = getStoneTextures(2, 2);
+    const { bumpMap: woodBumpTex } = getWoodBarkTextures(2, 2);
+    const { bumpMap: metalBumpTex } = getMetalPanelTextures(2, 2);
+
     const stoneMat = new THREE.MeshStandardMaterial({
       color: pal.ochre,
-      roughness: 0.9,
+      bumpMap: stoneBumpTex,
+      bumpScale: 0.25,
+      roughness: 0.88,
       flatShading: true,
     });
     const accentMat = new THREE.MeshStandardMaterial({
       color: pal.terracotta,
-      roughness: 0.8,
+      bumpMap: woodBumpTex,
+      bumpScale: 0.2,
+      roughness: 0.82,
       flatShading: true,
     });
-    const glowMat = new THREE.MeshStandardMaterial({
+    const glowMat = new THREE.MeshPhysicalMaterial({
       color: pal.capGlow,
       emissive: pal.capGlow,
       emissiveIntensity: 0.85,
+      roughness: 0.22,
+      clearcoat: 0.65,
       flatShading: true,
     });
     const boneMat = new THREE.MeshStandardMaterial({
@@ -540,14 +564,19 @@ export function createWorld(scene) {
     });
     const rustMat = new THREE.MeshStandardMaterial({
       color: 0x6b3a28,
-      metalness: 0.45,
-      roughness: 0.72,
+      bumpMap: metalBumpTex,
+      bumpScale: 0.18,
+      metalness: 0.55,
+      roughness: 0.65,
       flatShading: true,
     });
-    const metalMat = new THREE.MeshStandardMaterial({
+    const metalMat = new THREE.MeshPhysicalMaterial({
       color: 0x5c6670,
-      metalness: 0.76,
+      bumpMap: metalBumpTex,
+      bumpScale: 0.15,
+      metalness: 0.78,
       roughness: 0.28,
+      clearcoat: 0.35,
       flatShading: true,
     });
 
@@ -975,9 +1004,35 @@ export function createWorld(scene) {
     }
   }
 
+  // Lightweight Atmospheric Particle System (180 drifting spores / dust / sparks)
+  const PARTICLE_COUNT = 180;
+  const particlePositions = new Float32Array(PARTICLE_COUNT * 3);
+  const particleSpeeds = new Float32Array(PARTICLE_COUNT);
+  for (let i = 0; i < PARTICLE_COUNT; i++) {
+    particlePositions[i * 3] = (rng() - 0.5) * 90;
+    particlePositions[i * 3 + 1] = 0.8 + rng() * 14;
+    particlePositions[i * 3 + 2] = (rng() - 0.5) * 90;
+    particleSpeeds[i] = 0.4 + rng() * 0.9;
+  }
+  const particleGeo = new THREE.BufferGeometry();
+  particleGeo.setAttribute('position', new THREE.BufferAttribute(particlePositions, 3));
+  const particleMat = new THREE.PointsMaterial({
+    color: PALETTE.capGlow,
+    size: 0.35,
+    transparent: true,
+    opacity: 0.72,
+    depthWrite: false,
+  });
+  const atmosphereParticles = new THREE.Points(particleGeo, particleMat);
+  scene.add(atmosphereParticles);
+  let particleRiseSpeed = 0.45;
+
   function applyPlanet(planetIndex, planetStatus = null) {
     const planet = GALAXY_PLANETS[planetIndex % GALAXY_PLANETS.length];
     const pal = planet.palette;
+    particleMat.color.setHex(pal.capGlow);
+    particleRiseSpeed =
+      planet.civilization === 'cyber' ? 1.1 : planet.civilization === 'raider' ? 0.65 : 0.35;
     scene.background.setHex(pal.atmosphere);
     scene.fog.color.setHex(pal.atmosphere);
     hemiLight.color.setHex(pal.skyLight);
@@ -1043,6 +1098,23 @@ export function createWorld(scene) {
         const pz = playerContext.position.z;
         dirLight.position.set(px + 55, 78, pz + 42);
         dirLight.target.position.set(px, 0, pz);
+
+        // Update atmospheric particles around player
+        const posAttr = particleGeo.attributes.position;
+        for (let i = 0; i < PARTICLE_COUNT; i++) {
+          let x = posAttr.getX(i) + Math.sin(elapsed * 0.6 + i) * delta * 0.5;
+          let y = posAttr.getY(i) + particleSpeeds[i] * particleRiseSpeed * delta;
+          let z = posAttr.getZ(i) + Math.cos(elapsed * 0.5 + i) * delta * 0.5;
+
+          if (y > 16) y = 0.8;
+          if (x - px > 45) x -= 90;
+          else if (x - px < -45) x += 90;
+          if (z - pz > 45) z -= 90;
+          else if (z - pz < -45) z += 90;
+
+          posAttr.setXYZ(i, x, y, z);
+        }
+        posAttr.needsUpdate = true;
       }
       warpGate.update(elapsed, delta, playerContext ? playerContext.warpUnlocked : false);
       ecosystem.update(elapsed, delta, playerContext);

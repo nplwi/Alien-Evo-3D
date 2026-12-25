@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { createSpeciesMaterial } from './speciesGenerator.js';
+import { getOrganicScaleTextures } from './textures.js';
 
 const CREATURE_PALETTE = {
   skin: 0x4e663b,
@@ -103,11 +104,14 @@ export function createPlayer() {
   tailGroup.position.set(0, 0.02, -0.78);
   bodyGroup.add(tailGroup);
 
-  // Shared low-poly materials
+  // Shared low-poly materials with procedural organic scale bumpMap
+  const { bumpMap: scaleBump } = getOrganicScaleTextures(2, 2);
   const skinMat = new THREE.MeshStandardMaterial({
     color: CREATURE_PALETTE.skin,
-    roughness: 0.78,
-    metalness: 0.05,
+    bumpMap: scaleBump,
+    bumpScale: 0.08,
+    roughness: 0.72,
+    metalness: 0.06,
     flatShading: true,
   });
 

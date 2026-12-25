@@ -54,10 +54,34 @@ renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.05;
+renderer.toneMappingExposure = 1.08;
 container.appendChild(renderer.domElement);
 
+// Lightweight procedural environment map via PMREMGenerator for metallic/crystal/slime reflections
+const pmremGenerator = new THREE.PMREMGenerator(renderer);
+pmremGenerator.compileEquirectangularShader();
+let currentEnvTarget = null;
+
+function updateEnvironment(planet) {
+  const envScene = new THREE.Scene();
+  envScene.background = new THREE.Color(planet.palette.atmosphere);
+  const envHemi = new THREE.HemisphereLight(
+    planet.palette.skyLight,
+    planet.palette.groundBounce,
+    1.6
+  );
+  envScene.add(envHemi);
+  const envSun = new THREE.DirectionalLight(planet.palette.sunLight, 2.0);
+  envSun.position.set(5, 10, 4);
+  envScene.add(envSun);
+
+  if (currentEnvTarget) currentEnvTarget.dispose();
+  currentEnvTarget = pmremGenerator.fromScene(envScene, 0.04);
+  scene.environment = currentEnvTarget.texture;
+}
+
 const world = createWorld(scene);
+updateEnvironment(GALAXY_PLANETS[0]);
 const player = createPlayer();
 player.group.position.set(0, getTerrainHeight(0, 0), 0);
 scene.add(player.group);
@@ -468,6 +492,7 @@ function travelToPlanet(nextIndex) {
   const planet = GALAXY_PLANETS[playerState.biomeIndex];
   const st = playerState.planetStatuses[planet.id] || planet.defaultStatus;
   world.applyPlanet(playerState.biomeIndex, st);
+  updateEnvironment(planet);
   audio.setBiome(planet.civilization);
   audio.playSfx('warp');
   playerState.currentPlanetConquered = st.startsWith('Dikuasai') || st.startsWith('Sekutu');
@@ -769,6 +794,7 @@ function startNewRun(mode) {
   behavior.setVectors({});
 
   world.applyPlanet(0, null);
+  updateEnvironment(GALAXY_PLANETS[0]);
   audio.setBiome(GALAXY_PLANETS[0].civilization);
   audio.playSfx('ui_click');
   for (const slot of Object.keys(player.splicedGenes)) {
@@ -828,6 +854,7 @@ function continueSavedRun() {
   const startPlanet = GALAXY_PLANETS[playerState.biomeIndex % GALAXY_PLANETS.length];
   const startStatus = playerState.planetStatuses[startPlanet.id] || startPlanet.defaultStatus;
   world.applyPlanet(playerState.biomeIndex, startStatus);
+  updateEnvironment(startPlanet);
   audio.setBiome(startPlanet.civilization);
   audio.playSfx('ui_click');
   const savedSplices = saved.splicedGenes || {};
