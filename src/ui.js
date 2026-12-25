@@ -57,7 +57,7 @@ export function createEvolutionUI({ player, playerState, baseMaxHp, onHudUpdate,
     previewInit = true;
 
     previewScene = new THREE.Scene();
-    previewScene.background = new THREE.Color(0x241b15);
+    previewScene.background = new THREE.Color(0x0e100c);
 
     const hemi = new THREE.HemisphereLight(0xe6a87c, 0x263022, 1.0);
     previewScene.add(hemi);
@@ -66,7 +66,7 @@ export function createEvolutionUI({ player, playerState, baseMaxHp, onHudUpdate,
     dir.position.set(4, 7, 5);
     previewScene.add(dir);
 
-    const grid = new THREE.GridHelper(6, 10, 0x7d684c, 0x3b2f25);
+    const grid = new THREE.GridHelper(6, 10, 0x5a5646, 0x282e22);
     previewScene.add(grid);
 
     previewCreature = createPlayer();
@@ -351,6 +351,7 @@ export function createNotificationFeed() {
     item.className = 'toast-item';
     if (variant === 'damage') item.classList.add('is-damage');
     if (variant === 'chitin') item.classList.add('is-chitin');
+    if (variant === 'predator') item.classList.add('is-predator');
     item.textContent = text;
     container.appendChild(item);
 
