@@ -1074,3 +1074,41 @@ export function createStatusUI({ onSfx } = {}) {
     toggle: () => setOpen(!open),
   };
 }
+
+/**
+ * Manages the Pause Menu modal ([Esc] / [P]) with Resume, Audio controls, and Save & Return to Main Menu.
+ */
+export function createPauseUI({ onResume, onSaveAndExit, onSfx } = {}) {
+  const modal = document.getElementById('pause-modal');
+  const openBtn = document.getElementById('btn-pause');
+  const resumeBtn = document.getElementById('btn-pause-resume');
+  const exitBtn = document.getElementById('btn-pause-menu');
+  let open = false;
+
+  function setOpen(nextOpen) {
+    open = nextOpen;
+    if (modal) modal.hidden = !open;
+    if (onSfx) onSfx(open ? 'ui_open' : 'ui_close');
+  }
+
+  if (openBtn) openBtn.addEventListener('click', () => setOpen(!open));
+  if (resumeBtn) {
+    resumeBtn.addEventListener('click', () => {
+      setOpen(false);
+      if (onResume) onResume();
+    });
+  }
+  if (exitBtn) {
+    exitBtn.addEventListener('click', () => {
+      setOpen(false);
+      if (onSaveAndExit) onSaveAndExit();
+    });
+  }
+
+  return {
+    isOpen: () => open,
+    open: () => setOpen(true),
+    close: () => setOpen(false),
+    toggle: () => setOpen(!open),
+  };
+}

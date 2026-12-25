@@ -9,12 +9,13 @@
     <div id="app"></div>
     <div id="damage-flash" class="damage-flash" aria-hidden="true"></div>
 
-    <!-- Compact Audio Controls (BGM & SFX) -->
+    <!-- Compact Audio Controls (BGM & SFX) & Pause Button -->
     <div id="audio-bar" class="audio-bar" aria-label="Pengaturan Audio">
       <button id="btn-mute-bgm" class="audio-btn" type="button" title="Toggle BGM">♪ BGM</button>
       <input id="vol-bgm" class="audio-slider" type="range" min="0" max="1" step="0.05" aria-label="Volume BGM" />
       <button id="btn-mute-sfx" class="audio-btn" type="button" title="Toggle SFX">SFX</button>
       <input id="vol-sfx" class="audio-slider" type="range" min="0" max="1" step="0.05" aria-label="Volume SFX" />
+      <button id="btn-pause" class="audio-btn pause-btn" type="button" title="Pause [Esc/P]" hidden>⏸</button>
     </div>
 
     <!-- Main Menu Overlay -->
@@ -334,6 +335,34 @@
           <div class="behavior-title">VEKTOR PERILAKU</div>
           <div id="behavior-bars" class="behavior-bars"></div>
           <div id="active-traits-list" class="active-traits-list">Trait Aktif: Belum ada bagian terpasang</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Pause Menu Modal ([Esc] / [P]) -->
+    <section id="pause-modal" class="cocoon-modal" role="dialog" aria-modal="true" aria-labelledby="pause-title" hidden>
+      <div class="state-dialog">
+        <p class="cocoon-kicker">PERMAINAN DIJEDA // PAUSE</p>
+        <h2 id="pause-title" class="cocoon-title">MENU PAUSE</h2>
+
+        <div class="pause-audio-box">
+          <div class="pause-audio-row">
+            <button id="pause-mute-bgm" class="audio-btn" type="button">♪ BGM</button>
+            <input id="pause-vol-bgm" class="pause-slider" type="range" min="0" max="1" step="0.05" aria-label="Volume BGM" />
+          </div>
+          <div class="pause-audio-row">
+            <button id="pause-mute-sfx" class="audio-btn" type="button">SFX</button>
+            <input id="pause-vol-sfx" class="pause-slider" type="range" min="0" max="1" step="0.05" aria-label="Volume SFX" />
+          </div>
+        </div>
+
+        <div class="menu-actions">
+          <button id="btn-pause-resume" class="evo-btn state-btn" type="button">
+            LANJUTKAN (RESUME)
+          </button>
+          <button id="btn-pause-menu" class="cocoon-close state-btn" type="button">
+            SIMPAN &amp; KEMBALI KE MAIN MENU
+          </button>
         </div>
       </div>
     </section>

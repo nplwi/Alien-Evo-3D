@@ -16,6 +16,7 @@ import {
   createGalaxyUI,
   createLeaderUI,
   createStatusUI,
+  createPauseUI,
 } from './ui.js';
 
 const SAVE_KEY = 'alien-evo-3d-save-v1';
@@ -95,46 +96,63 @@ const muteBgmBtn = document.getElementById('btn-mute-bgm');
 const volBgmSlider = document.getElementById('vol-bgm');
 const muteSfxBtn = document.getElementById('btn-mute-sfx');
 const volSfxSlider = document.getElementById('vol-sfx');
+const pauseBtnEl = document.getElementById('btn-pause');
+const pauseMuteBgmBtn = document.getElementById('pause-mute-bgm');
+const pauseVolBgmSlider = document.getElementById('pause-vol-bgm');
+const pauseMuteSfxBtn = document.getElementById('pause-mute-sfx');
+const pauseVolSfxSlider = document.getElementById('pause-vol-sfx');
 
 function syncAudioUI() {
   const s = audio.getSettings();
-  if (muteBgmBtn) {
-    muteBgmBtn.textContent = s.bgmMuted ? '♪ OFF' : '♪ BGM';
-    muteBgmBtn.classList.toggle('is-muted', s.bgmMuted);
+  for (const btn of [muteBgmBtn, pauseMuteBgmBtn]) {
+    if (!btn) continue;
+    btn.textContent = s.bgmMuted ? '♪ OFF' : '♪ BGM';
+    btn.classList.toggle('is-muted', s.bgmMuted);
   }
-  if (volBgmSlider) volBgmSlider.value = s.bgmVolume;
-  if (muteSfxBtn) {
-    muteSfxBtn.textContent = s.sfxMuted ? 'SFX OFF' : 'SFX';
-    muteSfxBtn.classList.toggle('is-muted', s.sfxMuted);
+  for (const sl of [volBgmSlider, pauseVolBgmSlider]) {
+    if (sl) sl.value = s.bgmVolume;
   }
-  if (volSfxSlider) volSfxSlider.value = s.sfxVolume;
+  for (const btn of [muteSfxBtn, pauseMuteSfxBtn]) {
+    if (!btn) continue;
+    btn.textContent = s.sfxMuted ? 'SFX OFF' : 'SFX';
+    btn.classList.toggle('is-muted', s.sfxMuted);
+  }
+  for (const sl of [volSfxSlider, pauseVolSfxSlider]) {
+    if (sl) sl.value = s.sfxVolume;
+  }
 }
 syncAudioUI();
 
-if (muteBgmBtn) {
-  muteBgmBtn.addEventListener('click', () => {
+for (const btn of [muteBgmBtn, pauseMuteBgmBtn]) {
+  if (!btn) continue;
+  btn.addEventListener('click', () => {
     audio.unlock();
     audio.toggleBgmMute();
     syncAudioUI();
   });
 }
-if (volBgmSlider) {
-  volBgmSlider.addEventListener('input', (e) => {
+for (const sl of [volBgmSlider, pauseVolBgmSlider]) {
+  if (!sl) continue;
+  sl.addEventListener('input', (e) => {
     audio.unlock();
     audio.setBgmVolume(e.target.value);
+    syncAudioUI();
   });
 }
-if (muteSfxBtn) {
-  muteSfxBtn.addEventListener('click', () => {
+for (const btn of [muteSfxBtn, pauseMuteSfxBtn]) {
+  if (!btn) continue;
+  btn.addEventListener('click', () => {
     audio.unlock();
     audio.toggleSfxMute();
     syncAudioUI();
   });
 }
-if (volSfxSlider) {
-  volSfxSlider.addEventListener('input', (e) => {
+for (const sl of [volSfxSlider, pauseVolSfxSlider]) {
+  if (!sl) continue;
+  sl.addEventListener('input', (e) => {
     audio.unlock();
     audio.setSfxVolume(e.target.value);
+    syncAudioUI();
   });
 }
 
@@ -403,6 +421,27 @@ const evolutionUI = createEvolutionUI({
 
 const statusUI = createStatusUI({
   onSfx: (name) => audio.playSfx(name),
+});
+
+const pauseUI = createPauseUI({
+  onSfx: (name) => audio.playSfx(name),
+  onResume: () => {
+    keys.clear();
+  },
+  onSaveAndExit: () => {
+    writeSave();
+    evolutionUI.close();
+    tradeUI.close();
+    warpUI.close();
+    bestiaryUI.close();
+    contextUI.close();
+    galaxyUI.close();
+    leaderUI.close();
+    statusUI.close();
+    keys.clear();
+    gamePhase = 'menu';
+    menuUI.showMainMenu(loadSave());
+  },
 });
 
 const tradeUI = createTradeUI({
@@ -677,6 +716,7 @@ function startNewRun(mode) {
   bestiaryUI.close();
   galaxyUI.close();
   statusUI.close();
+  pauseUI.close();
   menuUI.showGameplay();
   updateHud();
   writeSave();
@@ -736,6 +776,7 @@ function continueSavedRun() {
   bestiaryUI.close();
   galaxyUI.close();
   statusUI.close();
+  pauseUI.close();
   menuUI.showGameplay();
   updateHud();
 }
@@ -779,6 +820,53 @@ menuUI.showMainMenu(loadSave());
 // Input handlers
 window.addEventListener('keydown', (event) => {
   if (gamePhase !== 'playing') return;
+
+  if (event.code === 'Escape' && !event.repeat) {
+    event.preventDefault();
+    keys.clear();
+    if (
+      evolutionUI.isOpen() ||
+      tradeUI.isOpen() ||
+      warpUI.isOpen() ||
+      bestiaryUI.isOpen() ||
+      contextUI.isOpen() ||
+      galaxyUI.isOpen() ||
+      leaderUI.isOpen() ||
+      statusUI.isOpen()
+    ) {
+      evolutionUI.close();
+      tradeUI.close();
+      warpUI.close();
+      bestiaryUI.close();
+      contextUI.close();
+      galaxyUI.close();
+      leaderUI.close();
+      statusUI.close();
+      return;
+    }
+    pauseUI.toggle();
+    return;
+  }
+
+  if (event.code === 'KeyP' && !event.repeat) {
+    if (
+      !evolutionUI.isOpen() &&
+      !tradeUI.isOpen() &&
+      !warpUI.isOpen() &&
+      !bestiaryUI.isOpen() &&
+      !contextUI.isOpen() &&
+      !galaxyUI.isOpen() &&
+      !leaderUI.isOpen() &&
+      !statusUI.isOpen()
+    ) {
+      event.preventDefault();
+      keys.clear();
+      pauseUI.toggle();
+      return;
+    }
+  }
+
+  if (pauseUI.isOpen()) return;
 
   if (event.code === 'KeyE' && !event.repeat) {
     event.preventDefault();
@@ -906,29 +994,6 @@ window.addEventListener('keydown', (event) => {
   }
 
   if (
-    event.code === 'Escape' &&
-    (evolutionUI.isOpen() ||
-      tradeUI.isOpen() ||
-      warpUI.isOpen() ||
-      bestiaryUI.isOpen() ||
-      contextUI.isOpen() ||
-      galaxyUI.isOpen() ||
-      leaderUI.isOpen() ||
-      statusUI.isOpen())
-  ) {
-    event.preventDefault();
-    evolutionUI.close();
-    tradeUI.close();
-    warpUI.close();
-    bestiaryUI.close();
-    contextUI.close();
-    galaxyUI.close();
-    leaderUI.close();
-    statusUI.close();
-    return;
-  }
-
-  if (
     evolutionUI.isOpen() ||
     tradeUI.isOpen() ||
     warpUI.isOpen() ||
@@ -936,7 +1001,8 @@ window.addEventListener('keydown', (event) => {
     contextUI.isOpen() ||
     galaxyUI.isOpen() ||
     leaderUI.isOpen() ||
-    statusUI.isOpen()
+    statusUI.isOpen() ||
+    pauseUI.isOpen()
   ) {
     return;
   }
@@ -1283,6 +1349,7 @@ function animate() {
   if (gamePhase === 'menu') {
     if (radarPanelEl) radarPanelEl.hidden = true;
     if (skillPanelEl) skillPanelEl.hidden = true;
+    if (pauseBtnEl) pauseBtnEl.hidden = true;
     // Slowly orbit camera over the live 3D arena
     const orbitAngle = elapsed * 0.14;
     camera.position.set(
@@ -1302,8 +1369,10 @@ function animate() {
     !contextUI.isOpen() &&
     !galaxyUI.isOpen() &&
     !leaderUI.isOpen() &&
-    !statusUI.isOpen()
+    !statusUI.isOpen() &&
+    !pauseUI.isOpen()
   ) {
+    if (pauseBtnEl) pauseBtnEl.hidden = false;
     // Passive tribute from Dikuasai / Sekutu planets every 12 seconds
     tributeTimer -= delta;
     if (tributeTimer <= 0) {

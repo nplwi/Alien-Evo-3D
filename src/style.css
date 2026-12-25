@@ -1209,6 +1209,37 @@ canvas {
   accent-color: #a8c454;
 }
 
+.pause-btn {
+  border-color: #d8c5a3;
+  padding: 2px 7px;
+}
+
+.pause-btn[hidden] {
+  display: none;
+}
+
+.pause-audio-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 14px 0 18px;
+  padding: 10px;
+  background-color: #221b15;
+  border: 2px solid #493b2c;
+}
+
+.pause-audio-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.pause-slider {
+  flex: 1;
+  accent-color: #a8c454;
+}
+
 .evo-card.is-undiscovered {
   opacity: 0.68;
   border-style: dashed;
