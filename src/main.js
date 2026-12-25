@@ -29,8 +29,11 @@ const JUMP_VELOCITY = 11.5;
 const GRAVITY = 28;
 const JUMP_COOLDOWN = 0.45;
 const BASE_MAX_HP = 100;
-const CAMERA_OFFSET = new THREE.Vector3(0, 11, 17);
 const CAMERA_LOOK_HEIGHT = 1.4;
+const MIN_CAM_PITCH = 0.18; // ~10.3 deg
+const MAX_CAM_PITCH = 1.3;  // ~74.5 deg
+const MIN_CAM_DIST = 6;
+const MAX_CAM_DIST = 28;
 
 const container = document.getElementById('app') || document.body;
 const scene = new THREE.Scene();
@@ -651,6 +654,71 @@ let pounceTimer = 0;
 let skillCooldownTimer = 0;
 let invulnTimer = 0;
 let facingAngle = 0;
+let camYaw = 0;
+let camPitch = 0.56;
+let camDistance = 20;
+let isOrbitDragging = false;
+let lastOrbitX = 0;
+let lastOrbitY = 0;
+
+function isCameraControlActive() {
+  return (
+    gamePhase === 'playing' &&
+    !evolutionUI.isOpen() &&
+    !tradeUI.isOpen() &&
+    !warpUI.isOpen() &&
+    !bestiaryUI.isOpen() &&
+    !contextUI.isOpen() &&
+    !galaxyUI.isOpen() &&
+    !leaderUI.isOpen() &&
+    !statusUI.isOpen() &&
+    !pauseUI.isOpen()
+  );
+}
+
+renderer.domElement.addEventListener('contextmenu', (e) => {
+  e.preventDefault();
+});
+
+renderer.domElement.addEventListener('mousedown', (e) => {
+  if (!isCameraControlActive()) return;
+  if (e.button === 0 || e.button === 2) {
+    isOrbitDragging = true;
+    lastOrbitX = e.clientX;
+    lastOrbitY = e.clientY;
+  }
+});
+
+window.addEventListener('mousemove', (e) => {
+  if (!isOrbitDragging || !isCameraControlActive()) {
+    if (!isCameraControlActive()) isOrbitDragging = false;
+    return;
+  }
+  const dx = e.clientX - lastOrbitX;
+  const dy = e.clientY - lastOrbitY;
+  lastOrbitX = e.clientX;
+  lastOrbitY = e.clientY;
+  camYaw -= dx * 0.007;
+  camPitch = THREE.MathUtils.clamp(camPitch + dy * 0.006, MIN_CAM_PITCH, MAX_CAM_PITCH);
+});
+
+window.addEventListener('mouseup', () => {
+  isOrbitDragging = false;
+});
+
+renderer.domElement.addEventListener(
+  'wheel',
+  (e) => {
+    if (!isCameraControlActive()) return;
+    e.preventDefault();
+    camDistance = THREE.MathUtils.clamp(
+      camDistance + e.deltaY * 0.015,
+      MIN_CAM_DIST,
+      MAX_CAM_DIST
+    );
+  },
+  { passive: false }
+);
 
 function resetPlayerPositionAndVelocity() {
   player.group.position.set(0, getTerrainHeight(0, 0), 0);
@@ -673,7 +741,12 @@ function snapCameraToPlayer() {
     player.group.position.y + CAMERA_LOOK_HEIGHT,
     player.group.position.z
   );
-  camera.position.copy(player.group.position).add(CAMERA_OFFSET);
+  const horiz = Math.cos(camPitch) * camDistance;
+  camera.position.set(
+    cameraTarget.x + Math.sin(camYaw) * horiz,
+    cameraTarget.y + Math.sin(camPitch) * camDistance,
+    cameraTarget.z + Math.cos(camYaw) * horiz
+  );
   camera.lookAt(cameraTarget);
 }
 
@@ -1028,6 +1101,7 @@ window.addEventListener('blur', () => {
   keys.clear();
   jumpQueued = false;
   dashQueued = false;
+  isOrbitDragging = false;
 });
 
 function handleResize() {
@@ -1072,7 +1146,19 @@ function updatePlayer(delta) {
   if (keys.has('KeyA') || keys.has('ArrowLeft')) inputX -= 1;
   if (keys.has('KeyD') || keys.has('ArrowRight')) inputX += 1;
 
-  moveDir.set(inputX, 0, inputZ);
+  // Camera-relative movement on XZ plane using camYaw
+  const forwardX = -Math.sin(camYaw);
+  const forwardZ = -Math.cos(camYaw);
+  const rightX = Math.cos(camYaw);
+  const rightZ = -Math.sin(camYaw);
+  const forwardAmt = -inputZ;
+  const rightAmt = inputX;
+
+  moveDir.set(
+    forwardX * forwardAmt + rightX * rightAmt,
+    0,
+    forwardZ * forwardAmt + rightZ * rightAmt
+  );
   const hasInput = moveDir.lengthSq() > 0;
   if (hasInput) {
     moveDir.normalize();
@@ -1207,10 +1293,7 @@ function updatePlayer(delta) {
 }
 
 function updateCamera(delta) {
-  const smoothFactor = 1 - Math.exp(-6.5 * delta);
-
-  desiredCamPos.copy(player.group.position).add(CAMERA_OFFSET);
-  camera.position.lerp(desiredCamPos, smoothFactor);
+  const smoothFactor = 1 - Math.exp(-8.0 * delta);
 
   desiredLookAt.set(
     player.group.position.x,
@@ -1218,6 +1301,14 @@ function updateCamera(delta) {
     player.group.position.z
   );
   cameraTarget.lerp(desiredLookAt, smoothFactor * 1.25);
+
+  const horiz = Math.cos(camPitch) * camDistance;
+  desiredCamPos.set(
+    cameraTarget.x + Math.sin(camYaw) * horiz,
+    cameraTarget.y + Math.sin(camPitch) * camDistance,
+    cameraTarget.z + Math.cos(camYaw) * horiz
+  );
+  camera.position.lerp(desiredCamPos, smoothFactor);
   camera.lookAt(cameraTarget);
 }
 
